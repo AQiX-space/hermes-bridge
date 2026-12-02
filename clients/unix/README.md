@@ -9,7 +9,7 @@ packages are unsigned and not yet a public release.
 
 ## Architecture
 
-- The single program chooses GR1 or GR2 for **new** registration. Existing
+- The single program chooses BRDG1 (B7), BRDG2 (LV1), BRDG3 (LV2), then temporary GR2 (LV1) for **new** registration. Existing
   tickets are pinned to their original HTTPS broker and may not be silently
   transferred. Gate host keys are checked and pinned from the approved
   enrollment response (`known_hosts`, `StrictHostKeyChecking=yes`).
@@ -46,6 +46,9 @@ HermesConnector setup-ssh client --install
 HermesConnector setup-ssh server
 HermesConnector setup-ssh server --install  # requires interactive approval; may open TCP/22
 HermesConnector connect --mode support --gateway auto
+HermesConnector connect --mode support --gateway brdg1
+HermesConnector connect --mode support --gateway brdg2
+HermesConnector connect --mode support --gateway brdg3
 HermesConnector connect --mode support --disconnect-after 60
 HermesConnector connect --mode resident --gateway auto
 HermesConnector autostart enable --confirm
@@ -79,3 +82,5 @@ verification before release.
 5. The current user agent is powerful: once explicitly approved, an operator
    authorized at Gate can execute commands within the approved Unix account.
    Keep its trust boundary, audit, keyring and revoke functionality intact.
+
+**02.12.2026 endpoint migration:** see `docs/architecture/bridge-3-endpoints-2026-12-02.md`. New bridge names require real TLS broker deployment; until then the old LV1 remains an explicit temporary fallback. Do not silently transfer an active grant.

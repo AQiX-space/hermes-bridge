@@ -123,26 +123,55 @@ namespace HermesBridge {
  // Each enrollment belongs to exactly one broker; never switch an active ticket
  // to another domain just because a transport is unavailable.
  public static class GatewayEndpoints {
-  public const string Primary="https://gr1.touch01.top:18512/";
-  public const string Backup="https://gr2.touch01.top:18512/";
-  public const string Legacy="https://de2.nod.aqixnet.com:18512/";
+  // 2026-12-01 owner-approved touch01 identities, never hardcode node IPv4.
+  // Legacy GR2 is only a temporary LAST-resort during the rollout; do not
+  // silently migrate an approved ticket to a different enrollment broker.
+  public const string Bridge1="https://brdg1.touch01.top:18512/";
+  public const string Bridge2="https://brdg2.touch01.top:18512/";
+  public const string Bridge3="https://brdg3.touch01.top:18512/";
+  public const string LegacyGr2="https://gr2.touch01.top:18512/";
+  public const string LegacyGr1="https://gr1.touch01.top:18512/";
+  public const string LegacyDe2="https://de2.nod.aqixnet.com:18512/";
+  // Compatibility aliases for existing settings, not preferred new routes.
+  public const string Primary=Bridge1;
+  public const string Backup=LegacyGr2;
+  public const string Legacy=LegacyDe2;
+  public static string[] NewGateways(){return new[]{Bridge1,Bridge2,Bridge3};}
+  public static string[] AutoGateways(){return new[]{Bridge1,Bridge2,Bridge3,LegacyGr2};}
   public static Uri Stored(string stored,string host){
-   if(stored==Primary||stored==Backup||stored==Legacy)return new Uri(stored);
-   if(String.Equals(host,"gr2.touch01.top",StringComparison.OrdinalIgnoreCase))return new Uri(Backup);
-   if(String.Equals(host,"gr1.touch01.top",StringComparison.OrdinalIgnoreCase))return new Uri(Primary);
-   if(String.Equals(host,"de2.nod.aqixnet.com",StringComparison.OrdinalIgnoreCase))return new Uri(Legacy);
-   return new Uri(Primary);
+   foreach(string item in new[]{Bridge1,Bridge2,Bridge3,LegacyGr2,LegacyGr1,LegacyDe2})
+    if(String.Equals(stored,item,StringComparison.Ordinal))return new Uri(item);
+   foreach(string item in new[]{Bridge1,Bridge2,Bridge3,LegacyGr2,LegacyGr1,LegacyDe2})
+    if(String.Equals(host,new Uri(item).Host,StringComparison.OrdinalIgnoreCase))return new Uri(item);
+   if(!String.IsNullOrWhiteSpace(stored)||!String.IsNullOrWhiteSpace(host))
+    throw new InvalidDataException("Unknown approved Gate identity; do not migrate ticket implicitly");
+   return new Uri(Bridge1);
+  }
+  public static string ForMode(string mode){
+   switch(mode){
+    case "brdg1":return Bridge1;
+    case "brdg2":return Bridge2;
+    case "brdg3":return Bridge3;
+    case "gr2":return LegacyGr2;
+    case "auto":return Bridge1;
+    default:throw new InvalidDataException("Invalid gateway mode");
+   }
   }
   public static async Task<Uri> ChooseAsync(string mode,Func<Uri,Task<bool>> probe=null){
-   if(mode=="gr1")return new Uri(Primary);
-   if(mode=="gr2")return new Uri(Backup);
-   if(mode!="auto")throw new InvalidDataException("Invalid gateway mode");
    if(probe==null)probe=ProbeAsync;
-   foreach(string url in new[]{Primary,Backup}){
-    Uri target=new Uri(url);
-    try{if(await probe(target))return target;}catch(WebException){}
+   if(mode!="auto"){
+    Uri selected=new Uri(ForMode(mode));
+    // Never submit an approval to an unverified endpoint in manual mode.
+    if(await probe(selected))return selected;
+    throw new WebException("Selected Hermes Gate is not ready: "+selected.Host);
    }
-   throw new WebException("Both Hermes gateways are unavailable (GR1, GR2)");
+   foreach(string url in AutoGateways()){
+    Uri target=new Uri(url);
+    try{if(await probe(target))return target;}catch(Exception ex){
+     if(!(ex is WebException||ex is IOException||ex is SocketException))throw;
+    }
+   }
+   throw new WebException("Hermes Gate is unavailable (BRDG1/2/3 and temporary legacy GR2)");
   }
   // Check the *upstream broker*, not a static nginx /healthz, and the actual
   // SSH Gate banner. A successful ping or HTTPS proxy alone is insufficient.

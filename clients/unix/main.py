@@ -17,7 +17,7 @@ import sys
 import time
 
 from agent import UserSessionAgent
-from broker import Broker, BROKERS, probe_broker
+from broker import Broker, BROKERS, KNOWN_BROKERS, probe_broker
 from state import State
 
 RETRY_MIN = 2
@@ -113,12 +113,19 @@ def single_instance(root):
 
 
 def choose_broker(mode):
-    if mode in ('gr1', 'gr2'):
-        return BROKERS[0 if mode == 'gr1' else 1]
+    if mode != 'auto':
+        manual = {'brdg1': BROKERS[0], 'brdg2': BROKERS[1],
+                  'brdg3': BROKERS[2], 'gr2': BROKERS[3]}
+        if mode not in manual:
+            raise ValueError('unsupported Gate selection')
+        selected = manual[mode]
+        if not probe_broker(selected):
+            raise ConnectionError('selected Hermes Gate is not ready: '+selected.split('/')[2])
+        return selected
     for base in BROKERS:
         if probe_broker(base):
             return base
-    raise ConnectionError('both Hermes brokers unavailable (GR1, GR2)')
+    raise ConnectionError('Hermes Gate unavailable (BRDG1/2/3 and temporary LV1 fallback)')
 
 
 def authorized_config(state, broker, mode, duration, stop):
@@ -195,7 +202,7 @@ def run_connector(args):
         ticket = state.load_ticket()
         if ticket:
             base = saved.get('broker')
-            if base not in BROKERS:
+            if base not in KNOWN_BROKERS:
                 raise RuntimeError('existing ticket has no pinned broker; cannot silently migrate')
             if saved.get('mode') != mode:
                 raise RuntimeError('existing approval has a different mode; explicitly revoke it before switching')
@@ -370,7 +377,7 @@ def autostart(action, install_service=False):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Hermes Connector Linux/macOS — user-context bridge')
-    parser.add_argument('--version', action='version', version='Hermes Connector 0.3.0-dev')
+    parser.add_argument('--version', action='version', version='Hermes Connector 0.3.2')
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('doctor')
     gui = commands.add_parser('gui', help='show graphical support / tray interface')
@@ -382,7 +389,7 @@ def main(argv=None):
     ssh.add_argument('--install', action='store_true')
     connect = commands.add_parser('connect')
     connect.add_argument('--mode', choices=('support', 'resident'), default='support')
-    connect.add_argument('--gateway', choices=('auto', 'gr1', 'gr2'), default='auto')
+    connect.add_argument('--gateway', choices=('auto', 'brdg1', 'brdg2', 'brdg3', 'gr2'), default='auto')
     connect.add_argument('--disconnect-after', type=int, choices=range(5, 1441), metavar='MINUTES')
     setup = commands.add_parser('autostart')
     setup.add_argument('action', choices=('status', 'enable', 'disable'))
@@ -408,7 +415,7 @@ def main(argv=None):
                 print('No saved authorization to revoke')
                 return
             saved = state.load()
-            if saved.get('broker') not in BROKERS:
+            if saved.get('broker') not in KNOWN_BROKERS:
                 raise RuntimeError('cannot safely identify old broker for revocation')
             if Broker(saved['broker']).revoke(ticket):
                 state.clear_ticket()

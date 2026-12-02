@@ -4,16 +4,29 @@ using HermesBridge;
 class EnrollmentClientTests {
  static void Check(bool b,string s){if(!b)throw new Exception("FAILED "+s);Console.WriteLine("PASS "+s);}
  static int Main(){
-  Check(GatewayEndpoints.Stored(null,"gr2.touch01.top").AbsoluteUri==GatewayEndpoints.Backup,"existing GR2 ticket remains on GR2");
-  Check(GatewayEndpoints.Stored(null,"de2.nod.aqixnet.com").AbsoluteUri==GatewayEndpoints.Legacy,"legacy approved ticket remains on legacy DE2 broker");
-  Check(GatewayEndpoints.Stored("https://untrusted.invalid/","gr1.touch01.top").AbsoluteUri==GatewayEndpoints.Primary,"untrusted persisted URL rejected");
-  Check(GatewayEndpoints.ChooseAsync("gr2",u=>System.Threading.Tasks.Task.FromResult(false)).GetAwaiter().GetResult().AbsoluteUri==GatewayEndpoints.Backup,"manual GR2 selection");
-  Check(GatewayEndpoints.ChooseAsync("auto",u=>System.Threading.Tasks.Task.FromResult(u.AbsoluteUri==GatewayEndpoints.Backup)).GetAwaiter().GetResult().AbsoluteUri==GatewayEndpoints.Backup,"automatic fallback to GR2");
-  Check(GatewayEndpoints.ChooseAsync("auto",u=>System.Threading.Tasks.Task.FromResult(true)).GetAwaiter().GetResult().AbsoluteUri==GatewayEndpoints.Primary,"prefer GR1 when healthy");
-  bool bothDown=false;
+  Check(GatewayEndpoints.Stored(null,"gr2.touch01.top").AbsoluteUri==GatewayEndpoints.LegacyGr2,"approved legacy GR2 ticket remains on its original broker");
+  Check(GatewayEndpoints.Stored("https://de2.nod.aqixnet.com:18512/",null).AbsoluteUri==GatewayEndpoints.LegacyDe2,"historic DE2 ticket origin remains pinned");
+  Check(GatewayEndpoints.Stored("https://gr1.touch01.top:18512/",null).AbsoluteUri==GatewayEndpoints.LegacyGr1,"historic GR1 ticket retained for deliberate revoke");
+  Check(GatewayEndpoints.Stored("https://untrusted.invalid/","brdg3.touch01.top").AbsoluteUri==GatewayEndpoints.Bridge3,"untrusted persisted URL rejected, known host used");
+  bool unknownOriginRejected=false;
+  try{GatewayEndpoints.Stored("https://untrusted.invalid/","untrusted.invalid");}
+  catch(InvalidDataException){unknownOriginRejected=true;}
+  Check(unknownOriginRejected,"unknown saved broker cannot silently migrate an approved ticket");
+  Check(GatewayEndpoints.AutoGateways().Length==4,"Three BRDG plus temporary GR2 fallback expected");
+  Check(GatewayEndpoints.AutoGateways()[0]==GatewayEndpoints.Bridge1&&GatewayEndpoints.AutoGateways()[1]==GatewayEndpoints.Bridge2&&GatewayEndpoints.AutoGateways()[2]==GatewayEndpoints.Bridge3&&GatewayEndpoints.AutoGateways()[3]==GatewayEndpoints.LegacyGr2,"Gate order must match approved architecture");
+  foreach(string m in new[]{"brdg1","brdg2","brdg3","gr2"}){
+   var expected=GatewayEndpoints.ForMode(m);
+   Check(GatewayEndpoints.ChooseAsync(m,u=>System.Threading.Tasks.Task.FromResult(u.AbsoluteUri==expected)).GetAwaiter().GetResult().AbsoluteUri==expected,"manual mode "+m+" requires live verified broker");
+  }
+  Check(GatewayEndpoints.ChooseAsync("auto",u=>System.Threading.Tasks.Task.FromResult(u.AbsoluteUri==GatewayEndpoints.Bridge3)).GetAwaiter().GetResult().AbsoluteUri==GatewayEndpoints.Bridge3,"automatic fallback to BRDG3");
+  Check(GatewayEndpoints.ChooseAsync("auto",u=>System.Threading.Tasks.Task.FromResult(u.AbsoluteUri==GatewayEndpoints.LegacyGr2)).GetAwaiter().GetResult().AbsoluteUri==GatewayEndpoints.LegacyGr2,"temporary fallback to old LV1 during three-server commissioning");
+  Check(GatewayEndpoints.ChooseAsync("auto",u=>System.Threading.Tasks.Task.FromResult(true)).GetAwaiter().GetResult().AbsoluteUri==GatewayEndpoints.Bridge1,"prefer BRDG1 when healthy");
+  bool noGates=false,manualDown=false;
   try{GatewayEndpoints.ChooseAsync("auto",u=>System.Threading.Tasks.Task.FromResult(false)).GetAwaiter().GetResult();}
-  catch(System.Net.WebException){bothDown=true;}
-  Check(bothDown,"fail closed when both gateways are unavailable");
+  catch(System.Net.WebException){noGates=true;}
+  try{GatewayEndpoints.ChooseAsync("brdg2",u=>System.Threading.Tasks.Task.FromResult(false)).GetAwaiter().GetResult();}
+  catch(System.Net.WebException){manualDown=true;}
+  Check(noGates&&manualDown,"fail closed if all brokers or selected manual broker unavailable");
   string b64=Convert.ToBase64String(new byte[]{0,0,0,11,115,115,104,45,101,100,50,53,53,49,57,0,0,0,32,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32});
   Check(EnrollmentClient.ShouldRenewPending("expired"),"expired pending ticket is automatically renewed");
   foreach(string terminal in new[]{"pending","approved","denied","revoked","not_found"})

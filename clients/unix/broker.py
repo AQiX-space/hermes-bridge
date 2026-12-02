@@ -9,8 +9,16 @@ import urllib.error
 import urllib.request
 from urllib.parse import urljoin
 
-BROKERS = ('https://gr1.touch01.top:18512/', 'https://gr2.touch01.top:18512/')
-HOSTS = ('gr1.touch01.top', 'gr2.touch01.top')
+# Owner-approved 2026-12-01 bridge identity: B7, LV1, LV2. New endpoints
+# are tried first; the old GR2 is a temporary migration fallback only.
+NEW_BROKERS = ('https://brdg1.touch01.top:18512/',
+               'https://brdg2.touch01.top:18512/',
+               'https://brdg3.touch01.top:18512/')
+LEGACY_GR2 = 'https://gr2.touch01.top:18512/'
+BROKERS = NEW_BROKERS + (LEGACY_GR2,)
+KNOWN_BROKERS = BROKERS + ('https://gr1.touch01.top:18512/',
+                            'https://de2.nod.aqixnet.com:18512/')
+HOSTS = tuple(x.split('/')[2].split(':')[0] for x in KNOWN_BROKERS)
 KEY_PREFIX = struct.pack('!I', 11)+b'ssh-ed25519'+struct.pack('!I', 32)
 TICKET_RE = re.compile(r'^[a-zA-Z0-9_-]{40,60}$')
 CODE_RE = re.compile(r'^(?:[A-Z][a-z][0-9]{2}|[A-HJ-NP-Z2-9]{5})$')
@@ -18,7 +26,7 @@ CODE_RE = re.compile(r'^(?:[A-Z][a-z][0-9]{2}|[A-HJ-NP-Z2-9]{5})$')
 
 class Broker:
     def __init__(self, base, transport=None):
-        if base not in BROKERS:
+        if base not in KNOWN_BROKERS:
             raise ValueError('unknown trusted Hermes broker')
         self.base = base
         self.transport = transport or self._request

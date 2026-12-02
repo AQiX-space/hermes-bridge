@@ -96,6 +96,21 @@ class BrokerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 broker.validate_approval(corrupt)
 
+    def test_three_bridge_names_and_safe_legacy_fallback(self):
+        self.assertEqual(len(broker.NEW_BROKERS), 3)
+        self.assertEqual(broker.BROKERS[-1], broker.LEGACY_GR2)
+        self.assertEqual(broker.BROKERS[0], 'https://brdg1.touch01.top:18512/')
+        self.assertEqual(broker.BROKERS[1], 'https://brdg2.touch01.top:18512/')
+        self.assertEqual(broker.BROKERS[2], 'https://brdg3.touch01.top:18512/')
+        for item in broker.BROKERS:
+            self.assertIn(item, broker.KNOWN_BROKERS)
+        self.assertIn('https://gr1.touch01.top:18512/', broker.KNOWN_BROKERS)
+        with mock.patch.object(main, 'probe_broker', return_value=False):
+            with self.assertRaises(ConnectionError):
+                main.choose_broker('brdg1')
+        with mock.patch.object(main, 'probe_broker', side_effect=lambda url: url==broker.BROKERS[2]):
+            self.assertEqual(main.choose_broker('auto'),broker.BROKERS[2])
+
     def test_approve_requires_operator_and_requested_lease(self):
         history = []
         def fake_transport(url, payload=None):

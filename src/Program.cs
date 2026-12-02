@@ -64,11 +64,11 @@ namespace HermesBridge {
   Color ink=Color.FromArgb(37,31,25), muted=Color.FromArgb(115,99,83), blue=Color.FromArgb(150,85,41), surface=Color.FromArgb(248,244,238);
   public BridgeForm(bool startedAsResident=false,bool resumeAfterUac=false,bool resumeAfterUpdater=false){
    launchResident=startedAsResident;resumeAfterElevation=resumeAfterUac;resumeAfterAutoUpdate=resumeAfterUpdater;
-   Text="Hermes Connector 0.3.1"; Width=495;Height=578;MinimumSize=new Size(495,578);MaximumSize=new Size(900,578);StartPosition=FormStartPosition.CenterScreen;
+   Text="Hermes Connector 0.3.2"; Width=495;Height=578;MinimumSize=new Size(495,578);MaximumSize=new Size(900,578);StartPosition=FormStartPosition.CenterScreen;
    Font=new Font("Segoe UI",10f);BackColor=Color.White;ForeColor=ink;FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
    Directory.CreateDirectory(root);Directory.CreateDirectory(Path.Combine(root,"keys"));journal=new ActivityJournal(Path.Combine(root,"activity.log"));residentPin=new ResidentPinStore(Path.Combine(root,"resident-pin.bin"));
    Label heading=new Label(){Text="Hermes Connector",Font=new Font("Segoe UI Semibold",19,FontStyle.Bold),Left=30,Top=24,Width=388,Height=42};Controls.Add(heading);
-   subtitle=new Label(){Text="0.3.1 · сеанс пользователя",ForeColor=muted,Left=31,Top=74,Width=255,Height=27};Controls.Add(subtitle);
+   subtitle=new Label(){Text="0.3.2 · сеанс пользователя",ForeColor=muted,Left=31,Top=74,Width=255,Height=27};Controls.Add(subtitle);
    Panel card=new Panel(){Left=28,Top=167,Width=403,Height=130,BackColor=surface};Controls.Add(card);
    state.Left=17;state.Top=12;state.Width=250;state.Height=44;state.Font=new Font("Segoe UI Semibold",17,FontStyle.Bold);card.Controls.Add(state);
    connectionInfo.Left=18;connectionInfo.Top=54;connectionInfo.Width=368;connectionInfo.Height=30;connectionInfo.ForeColor=muted;card.Controls.Add(connectionInfo);
@@ -133,9 +133,11 @@ namespace HermesBridge {
    ContextMenuStrip menu=new ContextMenuStrip();menu.Items.Add("Открыть",null,(s,e)=>ShowMain());
    trayToggle=new ToolStripMenuItem("Подключить");trayToggle.Click+=async (s,e)=>{if(running||enrolling||revocationPending)await DisconnectAsync();else await StartOrEnrollAsync();};menu.Items.Add(trayToggle);
    gatewayMenu=new ToolStripMenuItem("Сервер МОСТ");
-   foreach(string mode in new[]{"auto","gr1","gr2"}){
+   foreach(string mode in new[]{"auto","brdg1","brdg2","brdg3","gr2"}){
     string selected=mode;
-    string label=mode=="auto"?"Автоматически: GR1 → GR2":mode=="gr1"?"Только GR1 (DE2)":"Только GR2 (LV1)";
+    string label=mode=="auto"?"Автоматически: BRDG1 → BRDG2 → BRDG3 → резерв LV1":
+      mode=="brdg1"?"BRDG1 — B7 (основной)":mode=="brdg2"?"BRDG2 — LV1":
+      mode=="brdg3"?"BRDG3 — LV2":"Временный GR2 — LV1 (совместимость)";
     ToolStripMenuItem item=new ToolStripMenuItem(label){Tag=selected};
     item.Click+=(sender,e)=>SetGatewayMode(selected);
     gatewayMenu.DropDownItems.Add(item);
@@ -156,7 +158,7 @@ namespace HermesBridge {
    codeMenu=new ToolStripMenuItem("Код МОСТ");codeMenu.Visible=false;
    codeMenu.Click+=(sender,e)=>{if(!String.IsNullOrEmpty(activeMostCode))Clipboard.SetText(activeMostCode);};
    menu.Items.Add(codeMenu);
-   recoverMenu=new ToolStripMenuItem("Аварийный переход на GR2 (DE2 недоступен)");
+   recoverMenu=new ToolStripMenuItem("Аварийный переход на временный GR2");
    recoverMenu.Click+=async (sender,e)=>await RecoverFromDeadGateAsync();
    menu.Items.Add(recoverMenu);
    menu.Items.Add("Выход",null,async (s,e)=>await ExitWithRevokeAsync());tray.ContextMenuStrip=menu;
@@ -626,11 +628,11 @@ namespace HermesBridge {
    if(running||enrolling||revoking||revocationPending||File.Exists(Path.Combine(root,"approval-ticket"))||(!String.IsNullOrWhiteSpace(slot.Text)&&File.Exists(Known))){
     Status("Сначала заверши разрешение и дождись подтверждённого отзыва на текущем Gate.");return;
    }
-   if(value!="auto"&&value!="gr1"&&value!="gr2")return;
+   if(value!="auto"&&value!="brdg1"&&value!="brdg2"&&value!="brdg3"&&value!="gr2")return;
    gatewayMode=value;
-   enrollmentApi=value=="gr2"?GatewayEndpoints.Backup:GatewayEndpoints.Primary;
+   enrollmentApi=GatewayEndpoints.ForMode(value);
    SaveSettings();UpdateGatewayMenu();
-   Status("Шлюз МОСТ: "+(value=="auto"?"автоматически GR1 → GR2":value.ToUpperInvariant()));
+   Status("Шлюз МОСТ: "+(value=="auto"?"автоматически BRDG1 → BRDG2 → BRDG3 → резерв LV1":value.ToUpperInvariant()));
   }
   void LoadSettings(){
    device.Text=Environment.MachineName;host.Text="";port.Text="22471";slot.Text="";known.Text=Known;ttl.Value=60;
@@ -638,7 +640,7 @@ namespace HermesBridge {
    if(File.Exists(Config)){foreach(string line in File.ReadAllLines(Config,Encoding.UTF8)){
     int i=line.IndexOf('=');if(i<1)continue;string name=line.Substring(0,i),value=line.Substring(i+1);
     if(name=="device")device.Text=value;if(name=="host")host.Text=value;if(name=="port")port.Text=value;if(name=="slot")slot.Text=value;
-    if(name=="gateway_mode"&&(value=="auto"||value=="gr1"||value=="gr2"))gatewayMode=value;
+    if(name=="gateway_mode"&&(value=="auto"||value=="brdg1"||value=="brdg2"||value=="brdg3"||value=="gr2"))gatewayMode=value;
     if(name=="enrollment_api")enrollmentApi=value;
     int n;if(name=="ttl"&&int.TryParse(value,out n))ttl.Value=Math.Max(5,Math.Min(1440,n));
    }}
@@ -706,7 +708,7 @@ namespace HermesBridge {
     Status("Старое разрешение не имеет билета отзыва. Нужен операторский отзыв на исходном Gate.");return;
    }
    bool resumePending=File.Exists(Path.Combine(root,"approval-ticket"));
-   enrolling=true;cancelEnrollment=false;int generation=++enrollmentGeneration;Status(resumePending?"Восстанавливаем прежнюю заявку МОСТ…":"Проверяем доступность GR1 и GR2…");
+   enrolling=true;cancelEnrollment=false;int generation=++enrollmentGeneration;Status(resumePending?"Восстанавливаем прежнюю заявку МОСТ…":"Проверяем BRDG1, BRDG2, BRDG3 и резервный LV1…");
    try{
     Uri endpoint=resumePending?EnrollmentEndpoint:await GatewayEndpoints.ChooseAsync(gatewayMode);
     if(!resumePending){enrollmentApi=endpoint.AbsoluteUri;SaveSettings();}
