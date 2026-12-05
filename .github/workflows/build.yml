@@ -222,6 +222,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\SshMaintenanceTests.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Mock SSH service and firewall repair without touching runner networking
+        shell: pwsh
+        run: |
+          $csc="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          & $csc /nologo /target:exe /out:DumpSshMaintenanceScript.exe src\SshMaintenance.cs tests\DumpSshMaintenanceScript.cs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\DumpSshMaintenanceScript.exe | Out-File -FilePath generated-ssh-repair.ps1 -Encoding utf8
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\tests\SshMaintenanceMock.ps1 -ScriptFile generated-ssh-repair.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Persistent and temporary mode plus native SSH feature tests
         shell: pwsh
         run: |

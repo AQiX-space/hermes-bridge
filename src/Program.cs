@@ -125,7 +125,8 @@ namespace HermesBridge {
    autoDisconnect.CheckedChanged+=(sender,e)=>{ttl.Enabled=autoDisconnect.Checked;if(loadingPrefs)return;if(running){sessionStarted=DateTime.UtcNow;UpdateDeadline();}SavePreferences();Status("Настройки таймера изменены.");};
    ttl.ValueChanged+=(sender,e)=>{if(loadingPrefs)return;if(running){sessionStarted=DateTime.UtcNow;UpdateDeadline();}SavePreferences();};
    Controls.Add(new Label(){Text="мин",Left=384,Top=434,Width=45});
-   uninstall.Text="Полностью удалить Connector";uninstall.SetBounds(28,524,403,30);uninstall.FlatStyle=FlatStyle.Flat;uninstall.ForeColor=Color.FromArgb(176,56,56);Controls.Add(uninstall);
+   uninstall.Text="Полностью удалить Connector";uninstall.SetBounds(25,advanced.Height-40,403,32);
+   advanced.Height+=15;uninstall.FlatStyle=FlatStyle.Flat;uninstall.ForeColor=Color.FromArgb(176,56,56);advanced.Controls.Add(uninstall);
    uninstall.Click+=async (s,e)=>await UninstallConnectorAsync();
    BuildCleanLayout();
    UpdateSshState();
@@ -196,6 +197,14 @@ namespace HermesBridge {
    logToggle.BackColor=Color.FromArgb(245,240,234);logToggle.ForeColor=blue;
    journalPanel.Visible=false;
    setup.Visible=true;setup.Text="Дополнительные настройки  ▾";
+   sshInfo.AutoEllipsis=true;sshServerInfo.AutoEllipsis=true;
+   foreach(Button b in new[]{installSsh,sshServerInstall,sshRepair}){
+    b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderColor=Color.FromArgb(208,197,186);
+    b.BackColor=Color.FromArgb(248,244,238);b.ForeColor=ink;
+    b.Font=new Font("Segoe UI",9.0f);
+   }
+   var sshToolTip=new ToolTip();sshToolTip.SetToolTip(sshServerInfo,
+    "Для подключения Гермеса нужен SSH-клиент. Входящий SSH-сервер на этом ПК не обязателен.");
    setup.Click+=(sender,e)=>{
     if(!AuthorizeResidentSettings())return;
     advanced.Visible=!advanced.Visible;
@@ -215,18 +224,14 @@ namespace HermesBridge {
    heading.SetBounds(28,18,w-145,43);
    subtitle.SetBounds(28,66,w-130,29);
    updates.SetBounds(28+w-128,68,124,27);
-   sshInfo.SetBounds(28,103,w,50);
-   elevateLink.SetBounds(28+w-290,101,280,25);
-   sshServerInfo.SetBounds(28,154,w,65);
+   sshInfo.SetBounds(28,103,w,48);
+   elevateLink.SetBounds(28,151,320,24);
+   sshServerInfo.SetBounds(28,177,w,47);
    int gap=9,bw=(w-2*gap)/3;
    installSsh.SetBounds(28,225,bw,40);
    sshServerInstall.SetBounds(28+bw+gap,225,bw,40);
    sshRepair.SetBounds(28+2*(bw+gap),225,w-2*(bw+gap),40);
-   foreach(Button b in new[]{installSsh,sshServerInstall,sshRepair}){
-    b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderColor=Color.FromArgb(208,197,186);
-    b.BackColor=Color.FromArgb(248,244,238);b.ForeColor=ink;
-    b.Font=new Font("Segoe UI",9.0f);
-   }
+
    Panel card=state.Parent as Panel;
    if(card!=null){card.SetBounds(28,281,w,132);state.Width=w-170;connectionInfo.Width=w-32;deviceInfo.Width=w-32;mostCode.Left=w-134;}
    start.SetBounds(28,427,w,48);stop.SetBounds(28,427,w,48);
@@ -244,12 +249,11 @@ namespace HermesBridge {
    }
    keyCopy.SetBounds(25,175,(advancedW-69)/2,32);
    import.SetBounds(35+(advancedW-69)/2,175,(advancedW-69)/2,32);
-   shortcut.Parent=mainContent;
-   uninstall.SetBounds(28,advanced.Visible?advanced.Bottom+13:661,w,38);
+   uninstall.SetBounds(25,advanced.Height-43,w-50,35);
    logTitle.SetBounds(20,9,220,27);
    actionLog.SetBounds(20,43,Math.Max(180,journalPanel.ClientSize.Width-40),125);
    copyLog.SetBounds(Math.Max(22,journalPanel.ClientSize.Width-185),176,163,32);
-   mainContent.AutoScrollMinSize=new Size(0,uninstall.Bottom+25);
+   mainContent.AutoScrollMinSize=new Size(0,advanced.Visible?advanced.Bottom+25:setup.Bottom+26);
   }
   async System.Threading.Tasks.Task CheckAndInstallUpdateAsync(bool automatic){
    // A live support/resident tunnel is NOT a reason to block updates.
@@ -625,7 +629,7 @@ namespace HermesBridge {
    sshRepair.Text=sshHealthBusy?"Проверка SSH…":"Проверить и исправить SSH";
    sshServerInfo.Text="Сервер SSH: "+(sshHealth==null?"проверяется":
       !sshHealth.ServerInstalled?"не установлен":sshHealth.ServiceRunning?"sshd запущен ("+ServerLabel(sshHealth.State)+")":"sshd остановлен")+"\n"+
-      "Входящий TCP/22: "+firewallInfo+" (самому Мосту SSH-сервер не требуется)";
+      "Входящий TCP/22: "+firewallInfo;
   }
   static string ServerLabel(SshServerState state){
    switch(state){

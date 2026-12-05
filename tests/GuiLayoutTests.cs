@@ -35,7 +35,9 @@ class GuiLayoutTests {
     Check(client.Parent==main&&server.Parent==main&&repair.Parent==main,"SSH maintenance buttons missing");
     Check(client.Top==server.Top&&client.Top==repair.Top,"SSH actions not in same row");
     Check(client.Right<=server.Left&&server.Right<=repair.Left,"SSH controls overlap");
-    Check(uninstall.Bottom<main.AutoScrollMinSize.Height,"Bottom button would be clipped without scroll");
+    var advanced=Field<Panel>(form,"advanced");
+    Check(uninstall.Parent==advanced,"Destructive uninstall not inside advanced settings");
+    Check(setup.Bottom<main.AutoScrollMinSize.Height,"Bottom settings toggle would be clipped without scroll");
     Check(setup.Text.StartsWith("Дополнительные"),"Advanced settings hidden without toggle");
     Check(log.Parent==drawer,"Journal is on right instead of bottom");
     int oldWidth=form.Width;

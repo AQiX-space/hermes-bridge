@@ -22,7 +22,12 @@ namespace HermesBridge {
       "if($existing.Enabled -ne 'True'){Enable-NetFirewallRule -Name '"+OwnRule+"' -ErrorAction Stop};"+
     "}else{"+
       "$default=Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue;"+
-      "if(-not $default -or $default.Enabled -ne 'True'){"+
+      "$defaultOk=$false;"+
+      "if($default -and $default.Enabled -eq 'True' -and $default.Direction -eq 'Inbound' -and $default.Action -eq 'Allow'){"+
+       "$defaultPort=$default|Get-NetFirewallPortFilter;"+
+       "$defaultOk=($defaultPort.Protocol -eq 'TCP' -and [string]$defaultPort.LocalPort -eq '22')"+
+      "};"+
+      "if(-not $defaultOk){"+
        "New-NetFirewallRule -Name '"+OwnRule+"' -DisplayName 'Hermes SSH (private LAN only)' " +
        "-Direction Inbound -Enabled True -Action Allow -Protocol TCP -LocalPort 22 " +
        "-Profile Domain,Private -RemoteAddress LocalSubnet -ErrorAction Stop|Out-Null}"+
