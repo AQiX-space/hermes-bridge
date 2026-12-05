@@ -11,7 +11,7 @@ using System.Web.Script.Serialization;
 
 namespace HermesBridge {
  public class EnrollmentTicket {public string ticket{get;set;}public string status{get;set;}public string code{get;set;}}
- public class EnrollmentResult {public string status{get;set;}public EnrollmentConfig config{get;set;}}
+ public class EnrollmentResult {public string status{get;set;}public string code{get;set;}public EnrollmentConfig config{get;set;}}
  public class EnrollmentConfig {public string host{get;set;}public int port{get;set;}public int slot{get;set;}public string hostkey{get;set;}}
  public static class EnrollmentClient {
   static readonly JavaScriptSerializer Parser=new JavaScriptSerializer();

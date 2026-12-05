@@ -346,6 +346,18 @@ jobs:
       - name: Enrollment regression tests
         shell: pwsh
         run: python server/test_enroll.py
+      - name: Scan release candidate with Windows Defender (fail closed)
+        if: github.ref == 'refs/heads/feat/connector-persistent-20261123'
+        shell: pwsh
+        run: |
+          $cmd=Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe'
+          if (!(Test-Path -LiteralPath $cmd)) { throw 'Windows Defender scanner unavailable on runner' }
+          $scanOutput = (& $cmd -Scan -ScanType 3 -File (Resolve-Path HermesBridge.exe).Path 2>&1 | Out-String)
+          $scanExit=$LASTEXITCODE
+          Write-Output $scanOutput
+          if ($scanExit -ne 0 -or $scanOutput -match '(?i)skipp(ed|ing)' -or $scanOutput -notmatch '(?i)found no threats') {
+            throw "Defender did not positively scan the exact EXE: $scanExit"
+          }
       - name: Preserve private Connector 0.3 development build for target acceptance
         if: github.ref == 'refs/heads/feat/connector-persistent-20261123'
         uses: actions/upload-artifact@v4

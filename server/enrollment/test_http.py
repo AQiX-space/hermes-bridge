@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory() as tmp:
   request=urllib.request.Request(api,json.dumps({'device':'TestPC','public_key':key}).encode(),headers={'Content-Type':'application/json'})
   with urllib.request.urlopen(request,timeout=3) as r:
    assert r.status==202;first=json.load(r);ticket=first['ticket'];assert len(first['code'])==4
-  with urllib.request.urlopen(api+'/'+ticket,timeout=3) as r: assert json.load(r)=={'status':'pending'}
+  with urllib.request.urlopen(api+'/'+ticket,timeout=3) as r: assert json.load(r)=={'status':'pending','code':first['code']}
   db.approve(ticket,23011,'router-mgmt.aqixnet.com',key,apply=True,keys_file=auth,code=db.code_for(ticket))
   with urllib.request.urlopen(api+'/'+ticket,timeout=3) as r:
    response=json.load(r);assert response['status']=='approved'

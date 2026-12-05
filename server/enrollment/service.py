@@ -135,6 +135,11 @@ class Enrollment:
                 if now-r['last_seen']>900:return {'status':'expired'}
                 d.execute('UPDATE requests SET last_seen=? WHERE ticket=?',(now,ticket))
             result={'status':r['status']}
+            # The bearer ticket authenticates this polling client. Returning
+            # its existing short owner code is read-only and lets an upgraded
+            # Connector restore the display after crash/reboot, even if the
+            # previous version never persisted the code locally.
+            if r['status']=='pending':result['code']=r['code']
         if r['status']=='approved':
             if r['expires_at'] is not None and int(time.time())>=r['expires_at']:
                 result={'status':'expiring'}

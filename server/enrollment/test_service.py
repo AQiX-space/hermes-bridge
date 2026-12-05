@@ -5,12 +5,12 @@ key='ssh-ed25519 '+base64.b64encode(b'\0\0\0\x0bssh-ed25519\0\0\0\x20'+bytes(ran
 with tempfile.TemporaryDirectory() as d:
  s=Enrollment(pathlib.Path(d)/'db.sqlite')
  t=s.submit('Miniko',key)
- assert s.poll(t)=={'status':'pending'}
+ assert s.poll(t)=={'status':'pending','code':s.code_for(t)}
  assert len(s.code_for(t))==4
  # Waiting for operator can span the initial 15-minute creation time,
  # while the same client continues polling. A stale inactive ticket expires.
  with s.db() as conn: conn.execute('UPDATE requests SET created=created-1800 WHERE ticket=?',(t,))
- assert s.poll(t)=={'status':'pending'}
+ assert s.poll(t)=={'status':'pending','code':s.code_for(t)}
  assert s.approve(t,23001,'router-mgmt.aqixnet.com',key,code=s.code_for(t))['dry_run']
  stale=s.submit('Offline-PC','ssh-ed25519 '+base64.b64encode(b'\0\0\0\x0bssh-ed25519\0\0\0\x20'+bytes((i+24)%256 for i in range(32))).decode())
  with s.db() as conn:conn.execute('UPDATE requests SET last_seen=last_seen-901 WHERE ticket=?',(stale,))
@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as d:
  except ValueError:pass
  response=s.approve(t,23001,'router-mgmt.aqixnet.com',key,code=s.code_for(t))
  assert response['dry_run'] and 'permitlisten="127.0.0.1:23001"' in response['auth_line']
- assert s.poll(t)=={'status':'pending'}
+ assert s.poll(t)=={'status':'pending','code':s.code_for(t)}
  auth=pathlib.Path(d)/'authorized_keys';auth.write_text('existing-safe-ssh-key\n')
  s.approve(t,23001,'router-mgmt.aqixnet.com',key,apply=True,keys_file=auth,code=s.code_for(t))
  assert 'permitlisten=\"127.0.0.1:23001\"' in auth.read_text()
@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory() as d:
  auto_key='ssh-ed25519 '+base64.b64encode(b'\0\0\0\x0bssh-ed25519\0\0\0\x20'+bytes((i+11)%256 for i in range(32))).decode()
  auto_ticket=s.submit('Temporary-Laptop',auto_key)
  assert s.approve(auto_ticket,None,'router-mgmt.aqixnet.com',key,code=s.code_for(auto_ticket))['config']['slot']==23000
- assert s.poll(auto_ticket)=={'status':'pending'}
+ assert s.poll(auto_ticket)=={'status':'pending','code':s.code_for(auto_ticket)}
  s.approve(auto_ticket,None,'router-mgmt.aqixnet.com',key,apply=True,keys_file=auth,code=s.code_for(auto_ticket))
  assert s.poll(auto_ticket)['config']['slot']==23000
  next_auto='ssh-ed25519 '+base64.b64encode(b'\0\0\0\x0bssh-ed25519\0\0\0\x20'+bytes((i+12)%256 for i in range(32))).decode()
@@ -74,7 +74,7 @@ with tempfile.TemporaryDirectory() as d:
  except Exception as ex:assert 'simulate db failure' in str(ex)
  assert auth.read_bytes()==before, 'database failure left unauthorized device key behind'
  with s.db() as conn:conn.execute('DROP TRIGGER refuse_approval')
- assert s.poll(third)=={'status':'pending'}
+ assert s.poll(third)=={'status':'pending','code':s.code_for(third)}
  # Approved lease is expired by background Gate reaper, even without a client request.
  with s.db() as conn:conn.execute("UPDATE requests SET expires_at=? WHERE ticket=?",(int(time.time())-1,auto_ticket))
  simulated_live={23000}

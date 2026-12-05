@@ -979,6 +979,14 @@ namespace HermesBridge {
       throw;
      }
      if(generation!=enrollmentGeneration||cancelEnrollment)return;
+     if(answer.status=="pending"&&String.IsNullOrWhiteSpace(ticket.code)&&
+       !String.IsNullOrWhiteSpace(answer.code)){
+      // Optional, backwards-compatible field: an older Gate may return only
+      // status, in which case stay pending without inventing a code.
+      try{PendingCodeStore.Write(codePath,answer.code);ticket.code=answer.code;
+       activeMostCode=ticket.code;Status("Код МОСТ восстановлен: "+ticket.code+" · Ожидается одобрение.");}
+      catch(Exception ex){Status("Не удалось восстановить код заявки: "+ex.Message);}
+     }
      if(answer.status=="approved"){
       EnrollmentClient.SaveApproved(answer.config,root);
       PendingCodeStore.Clear(Path.Combine(root,"pending-code"));

@@ -9,7 +9,7 @@ with tempfile.TemporaryDirectory() as tmp:
     code=broker.code_for(resident)
     assert broker.preflight(code,listeners=set())['requested_mode']=='resident'
     assert broker.preflight(code,listeners=set())['requested_lease_seconds']==0
-    assert broker.poll(resident)=={'status':'pending'}
+    assert broker.poll(resident)=={'status':'pending','code':broker.code_for(resident)}
     try:broker.submit('RESIDENT-PC',KEY,requested_mode='support')
     except ValueError:pass
     else:raise AssertionError('Pending ticket mode changed silently')
@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory() as tmp:
     except ValueError:pass
     else:raise AssertionError('Broker silently changed indefinite request to a 2-hour grant')
     dry=broker.approve(resident,None,'gr2.touch01.top',server_key,code=code,approval_ttl_seconds=0)
-    assert dry['dry_run'] and broker.poll(resident)=={'status':'pending'}
+    assert dry['dry_run'] and broker.poll(resident)=={'status':'pending','code':broker.code_for(resident)}
     broker.approve(resident,None,'gr2.touch01.top',server_key,code=code,approval_ttl_seconds=0,apply=True,keys_file=auth)
     assert broker.poll(resident)['status']=='approved'
     with broker.db() as db:

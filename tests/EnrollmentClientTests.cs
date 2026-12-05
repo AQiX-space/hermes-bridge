@@ -43,6 +43,10 @@ class EnrollmentClientTests {
   Check(EnrollmentClient.ShouldRenewPending("expired"),"expired pending ticket is automatically renewed");
   foreach(string terminal in new[]{"pending","approved","denied","revoked","not_found"})
    Check(!EnrollmentClient.ShouldRenewPending(terminal),"no automatic enrollment after "+terminal);
+  var pendingResult=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<EnrollmentResult>("{\"status\":\"pending\",\"code\":\"Aa12\"}");
+  Check(pendingResult.status=="pending"&&pendingResult.code=="Aa12","pending code must be readable from upgraded broker");
+  var oldBrokerResult=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<EnrollmentResult>("{\"status\":\"pending\"}");
+  Check(oldBrokerResult.status=="pending"&&oldBrokerResult.code==null,"legacy broker without code still supported");
   string json=EnrollmentClient.RequestJson("ALEXHUB","ssh-ed25519 harmless-key",true,0,
     "ALEXHUB","192.168.10.32","Alex","AlexHUB");
   Check(json.Contains("\"requested_mode\":\"resident\"")&&json.Contains("\"requested_lease_seconds\":0"),"resident report must request explicit unlimited approval");
