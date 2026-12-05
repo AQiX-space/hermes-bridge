@@ -438,7 +438,16 @@ namespace HermesBridge {
   bool AuthorizeResidentSettings(){
    if(preferences.Mode!=ConnectorMode.Resident)return true;
    if(!EnsureResidentPin())return false;
-   return ResidentPinDialog.Authenticate(this,residentPin);
+   string publicKey="";
+   try{if(File.Exists(Key+".pub"))publicKey=File.ReadAllText(Key+".pub");}catch(IOException){}
+   string pending="";
+   if(!File.Exists(Path.Combine(root,"approved-bridge.cfg"))){
+    pending=!String.IsNullOrWhiteSpace(activeMostCode)?activeMostCode:
+       PendingCodeStore.Read(Path.Combine(root,"pending-code"));
+   }
+   string identity=ResidentIdentity.Summary(device.Text.Trim(),Environment.MachineName,
+     Environment.UserDomainName+"\\"+Environment.UserName,publicKey,pending);
+   return ResidentPinDialog.Authenticate(this,residentPin,identity);
   }
   void ChangeResidentPin(){
    if(!EnsureResidentPin())return;

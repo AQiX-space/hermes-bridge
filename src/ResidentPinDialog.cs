@@ -5,26 +5,33 @@ using System.Windows.Forms;
 namespace HermesBridge {
  // Modal and owner-visible: no hidden PIN capture, keyboard hook or bypass.
  internal static class ResidentPinDialog {
-  static string Prompt(IWin32Window owner,string title,string hint,bool password=true){
+  static string Prompt(IWin32Window owner,string title,string hint,bool password=true,string identity=null){
    using(var window=new Form()){
-    window.Text=title;window.Font=new Font("Segoe UI",10f);window.Width=420;window.Height=185;
+    window.Text=title;window.Font=new Font("Segoe UI",10f);window.Width=490;window.Height=identity==null?185:340;
     window.MinimizeBox=false;window.MaximizeBox=false;window.ShowInTaskbar=false;
     window.FormBorderStyle=FormBorderStyle.FixedDialog;
     window.StartPosition=FormStartPosition.CenterParent;
     var label=new Label{Text=hint,Left=18,Top=15,Width=375,Height=48};window.Controls.Add(label);
-    var input=new TextBox{Left=18,Top=72,Width=368,UseSystemPasswordChar=password,MaxLength=12};window.Controls.Add(input);
-    var ok=new Button{Text="Подтвердить",Left=197,Top=112,Width=90,DialogResult=DialogResult.OK};window.Controls.Add(ok);
-    var cancel=new Button{Text="Отмена",Left=296,Top=112,Width=90,DialogResult=DialogResult.Cancel};window.Controls.Add(cancel);
+    if(identity!=null){
+     var info=new TextBox{Text=identity,Left=18,Top=66,Width=445,Height=143,
+      Multiline=true,ReadOnly=true,BorderStyle=BorderStyle.FixedSingle,
+      BackColor=Color.FromArgb(248,244,238),ScrollBars=ScrollBars.Vertical,TabStop=false};
+     window.Controls.Add(info);
+    }
+    int inputTop=identity==null?72:218;
+    var input=new TextBox{Left=18,Top=inputTop,Width=445,UseSystemPasswordChar=password,MaxLength=12};window.Controls.Add(input);
+    var ok=new Button{Text="Подтвердить",Left=264,Top=inputTop+41,Width=96,DialogResult=DialogResult.OK};window.Controls.Add(ok);
+    var cancel=new Button{Text="Отмена",Left=369,Top=inputTop+41,Width=94,DialogResult=DialogResult.Cancel};window.Controls.Add(cancel);
     window.AcceptButton=ok;window.CancelButton=cancel;
     window.Shown+=(s,e)=>input.Focus();
     if(window.ShowDialog(owner)!=DialogResult.OK)return null;
     return input.Text;
    }
   }
-  public static bool Authenticate(IWin32Window owner,ResidentPinStore store){
+  public static bool Authenticate(IWin32Window owner,ResidentPinStore store,string identity){
    try{
     for(int i=0;i<5;i++){
-     string entered=Prompt(owner,"PIN постоянного агента","Введите PIN для доступа к настройкам постоянного агента.");
+     string entered=Prompt(owner,"PIN постоянного агента","Идентификатор устройства виден без PIN. Для управления настройками введите PIN.",true,identity);
      if(entered==null)return false;
      int seconds;
      if(store.Verify(entered,out seconds))return true;

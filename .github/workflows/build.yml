@@ -24,7 +24,7 @@ jobs:
           $csc="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
           & $csc /nologo /target:exe /optimize+ /out:HermesBridgeUpdater.exe updater\Program.cs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $csc /nologo /target:winexe /optimize+ /win32icon:assets\HermesConnector.ico /out:HermesBridge.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:System.Security.dll /reference:System.ServiceProcess.dll /resource:HermesBridgeUpdater.exe,HermesBridgeUpdater.exe src\Program.cs src\QualityAgentContract.cs src\AutoUpdatePolicy.cs src\ResidentPinDialog.cs src\ResidentPinStore.cs src\ElevationSupport.cs src\SshTransportOptions.cs src\SingleInstanceGate.cs src\ReconnectPolicy.cs src\ConnectorPreferences.cs src\ModeSwitchPolicy.cs src\ActivityJournal.cs src\OpenSshComponents.cs src\SshMaintenance.cs src\WindowsStartup.cs src\UserSessionAgent.cs src\EmergencyRecovery.cs src\TunnelProbe.cs src\SshEvents.cs src\EnrollmentClient.cs src\TicketStore.cs src\PendingCodeStore.cs src\UpdateClient.cs src\GitHubUpdater.cs src\VersionInfo.cs src\SshServerHealth.cs
+          & $csc /nologo /target:winexe /optimize+ /win32icon:assets\HermesConnector.ico /out:HermesBridge.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:System.Security.dll /reference:System.ServiceProcess.dll /resource:HermesBridgeUpdater.exe,HermesBridgeUpdater.exe src\Program.cs src\QualityAgentContract.cs src\AutoUpdatePolicy.cs src\ResidentPinDialog.cs src\ResidentIdentity.cs src\ResidentPinStore.cs src\ElevationSupport.cs src\SshTransportOptions.cs src\SingleInstanceGate.cs src\ReconnectPolicy.cs src\ConnectorPreferences.cs src\ModeSwitchPolicy.cs src\ActivityJournal.cs src\OpenSshComponents.cs src\SshMaintenance.cs src\WindowsStartup.cs src\UserSessionAgent.cs src\EmergencyRecovery.cs src\TunnelProbe.cs src\SshEvents.cs src\EnrollmentClient.cs src\TicketStore.cs src\PendingCodeStore.cs src\UpdateClient.cs src\GitHubUpdater.cs src\VersionInfo.cs src\SshServerHealth.cs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-FileHash HermesBridge.exe -Algorithm SHA256 | Format-List
           $sig=Get-AuthenticodeSignature HermesBridge.exe
@@ -271,6 +271,14 @@ jobs:
           & $csc /nologo /target:exe /out:AutoUpdatePolicyTests.exe src\AutoUpdatePolicy.cs tests\AutoUpdatePolicyTests.cs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\AutoUpdatePolicyTests.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: PIN-locked window identifies customer PC and current enrollment
+        shell: pwsh
+        run: |
+          $csc="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          & $csc /nologo /target:exe /out:ResidentIdentityTests.exe src\ResidentIdentity.cs tests\ResidentIdentityTests.cs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\ResidentIdentityTests.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: PIN access and persistent lockout regression tests
         shell: pwsh
