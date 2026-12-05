@@ -65,12 +65,12 @@ namespace HermesBridge {
   Color ink=Color.FromArgb(37,31,25), muted=Color.FromArgb(115,99,83), blue=Color.FromArgb(150,85,41), surface=Color.FromArgb(248,244,238);
   public BridgeForm(bool startedAsResident=false,bool resumeAfterUac=false,bool resumeAfterUpdater=false){
    launchResident=startedAsResident;resumeAfterElevation=resumeAfterUac;resumeAfterAutoUpdate=resumeAfterUpdater;
-   Text="Hermes Connector 0.3.5"; StartPosition=FormStartPosition.CenterScreen;
+   Text="Hermes Connector 0.3.6"; StartPosition=FormStartPosition.CenterScreen;
    Font=new Font("Segoe UI",10f);BackColor=Color.White;ForeColor=ink;
    FormBorderStyle=FormBorderStyle.Sizable;MaximizeBox=true;AutoScaleMode=AutoScaleMode.Font;
    Directory.CreateDirectory(root);Directory.CreateDirectory(Path.Combine(root,"keys"));journal=new ActivityJournal(Path.Combine(root,"activity.log"));residentPin=new ResidentPinStore(Path.Combine(root,"resident-pin.bin"));
    heading=new Label(){Text="Hermes Connector",Font=new Font("Segoe UI Semibold",19,FontStyle.Bold),Left=30,Top=24,Width=388,Height=42};Controls.Add(heading);
-   subtitle=new Label(){Text="0.3.5 · сеанс пользователя",ForeColor=muted,Left=31,Top=74,Width=255,Height=27};Controls.Add(subtitle);
+   subtitle=new Label(){Text="0.3.6 · сеанс пользователя",ForeColor=muted,Left=31,Top=74,Width=255,Height=27};Controls.Add(subtitle);
    Panel card=new Panel(){Left=28,Top=167,Width=403,Height=130,BackColor=surface};Controls.Add(card);
    state.Left=17;state.Top=12;state.Width=250;state.Height=44;state.Font=new Font("Segoe UI Semibold",17,FontStyle.Bold);card.Controls.Add(state);
    connectionInfo.Left=18;connectionInfo.Top=54;connectionInfo.Width=368;connectionInfo.Height=30;connectionInfo.ForeColor=muted;card.Controls.Add(connectionInfo);
@@ -176,7 +176,13 @@ namespace HermesBridge {
      catch(Exception ex){Status("Не удалось обновить автозапуск после установки: "+ex.Message);}
     }
     if(preferences.Mode==ConnectorMode.Resident&&(WindowsStartup.Enabled()||launchResident)){
-     Hide();if(!running&&!enrolling)await StartOrEnrollAsync();
+     string ticketPath=Path.Combine(root,"approval-ticket");
+     bool approved=File.Exists(Path.Combine(root,"approved-bridge.cfg"));
+     if(ResidentStartupPolicy.ShouldMinimizeOnStart(true,WindowsStartup.Enabled(),launchResident,
+       File.Exists(ticketPath),approved))Hide();
+     // A pending ticket is NOT an approved tunnel: leave the window visible
+     // and show the saved operator code until explicit consent is granted.
+     if(!running&&!enrolling)LaunchResidentEnrollment();
     }else if(resumeAfterElevation&&!running&&!enrolling){
      await StartOrEnrollAsync();
     }
@@ -942,6 +948,11 @@ namespace HermesBridge {
     }
     if(generation!=enrollmentGeneration||cancelEnrollment||ticket==null)return;
     TicketStore.Write(Path.Combine(root,"approval-ticket"),ticket.ticket);
+    // Recover the operator's four-character code after a restart. No code
+    // is ever persisted in plaintext; the persisted code is DPAPI user-bound.
+    string codePath=Path.Combine(root,"pending-code");
+    if(!String.IsNullOrWhiteSpace(ticket.code))PendingCodeStore.Write(codePath,ticket.code);
+    else ticket.code=PendingCodeStore.Read(codePath);
     if(queuedMode.HasValue&&queuedMode.Value!=preferences.Mode&&IsHandleCreated){
      ConnectorMode desired=queuedMode.Value;
      queuedMode=null;
@@ -970,6 +981,7 @@ namespace HermesBridge {
      if(generation!=enrollmentGeneration||cancelEnrollment)return;
      if(answer.status=="approved"){
       EnrollmentClient.SaveApproved(answer.config,root);
+      PendingCodeStore.Clear(Path.Combine(root,"pending-code"));
       TicketStore.Write(Path.Combine(root,"approval-ticket"),ticket.ticket);
       host.Text=answer.config.host;port.Text=answer.config.port.ToString();slot.Text=answer.config.slot.ToString();
       SaveSettings();enrolling=false;
@@ -979,10 +991,14 @@ namespace HermesBridge {
       // A new code is needed only after a confirmed expiry, never after a
       // transient 429/503 or network error; keep the same device SSH key.
       Status("Код "+ticket.code+" истёк. Получаем новую заявку автоматически…");
+      PendingCodeStore.Clear(Path.Combine(root,"pending-code"));
       ticket=null;
       break;
      }
      if(answer.status=="denied"||answer.status=="revoked"){
+      // Gate has definitively terminated the ticket; remove local bearer and
+      // its displayed code. A second operator request must be deliberate.
+      ClearLocalApproval();
       throw new InvalidOperationException("Заявка завершена сервером: "+answer.status+". Новая заявка требует ручного запуска.");
      }
     } // End this ticket's polling; expired tickets start a new submission.
@@ -1108,7 +1124,7 @@ namespace HermesBridge {
    finally{revoking=false;Status(revocationPending?"Отключено локально. Отзыв разрешения на Gate не завершён — нажми «Отключить» ещё раз.":"Доступ закрыт.");}
   }
   void ClearLocalApproval(){
-   foreach(string f in new[]{"approval-ticket","approved-bridge.cfg","known_hosts"}){try{string p=Path.Combine(root,f);if(File.Exists(p))File.Delete(p);}catch{}}
+   foreach(string f in new[]{"approval-ticket","approved-bridge.cfg","known_hosts","pending-code"}){try{string p=Path.Combine(root,f);if(File.Exists(p))File.Delete(p);}catch{}}
    host.Text="";slot.Text="";port.Text="22471";activeMostCode="";
   }
   void StopBridge(){
