@@ -11,10 +11,14 @@ namespace HermesBridge {
   public SshServerState State { get; private set; }
   public string Explanation { get; private set; }
   public bool WindowsCapabilitySupported { get; private set; }
+  public bool ServerInstalled { get; private set; }
+  public bool ServiceRunning { get; private set; }
   public bool Ready { get { return State == SshServerState.Ready; } }
 
   internal static SshServerHealth Evaluate(bool client, string service, bool port, bool sshBanner, bool supported) {
-   var result = new SshServerHealth { WindowsCapabilitySupported = supported };
+   var result = new SshServerHealth { WindowsCapabilitySupported = supported,
+     ServerInstalled = service=="running"||service=="stopped",
+     ServiceRunning = service=="running" };
    if (!client) { result.State=SshServerState.ClientMissing; result.Explanation="OpenSSH Client отсутствует"; }
    else if (service=="missing") { result.State=SshServerState.ServerMissing; result.Explanation="OpenSSH Server не установлен (служба sshd отсутствует)"; }
    else if (service=="stopped") { result.State=SshServerState.ServerStopped; result.Explanation="OpenSSH Server установлен, служба sshd остановлена"; }
@@ -37,7 +41,6 @@ namespace HermesBridge {
   public static SshServerHealth Probe(string clientExe) {
    bool client=File.Exists(clientExe);
    bool supported=SupportsWindowsCapability();
-   if(!client)return Evaluate(false,"missing",false,false,supported);
    string service="unknown";
    try {
     using(var ctl=new ServiceController("sshd")) {
@@ -46,7 +49,7 @@ namespace HermesBridge {
     }
    } catch(InvalidOperationException) { service="missing"; }
    catch(System.ComponentModel.Win32Exception) { service="unknown"; }
-   if(service!="running")return Evaluate(client,service,false,false,supported);
+   if(service!="running"||!client)return Evaluate(client,service,false,false,supported);
    bool port=false,banner=false;
    try {
     using(var socket=new TcpClient()) {

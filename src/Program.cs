@@ -59,16 +59,17 @@ namespace HermesBridge {
   string Ssh {get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),"OpenSSH","ssh.exe");}}
   string Key {get{return Path.Combine(root,"keys","device_ed25519");}}
   string Known {get{return Path.Combine(root,"known_hosts");}}
-  Panel advanced=new Panel(); Label subtitle=new Label(), deviceInfo=new Label(), connectionInfo=new Label(), expiryInfo=new Label(); Button setup=new Button(), keyCopy=new Button(), shortcut=new Button(); LinkLabel updates=new LinkLabel(); System.Windows.Forms.Timer updateTimer=new System.Windows.Forms.Timer();
-  TextBox actionLog=new TextBox(); Label sshInfo=new Label(); LinkLabel elevateLink=new LinkLabel(); ToolStripMenuItem elevateMenu; bool elevating=false; Button uninstall=new Button(), closeApp=new Button(), copyLog=new Button(); LinkLabel installSsh=new LinkLabel(), sshCheck=new LinkLabel(), sshServerInstall=new LinkLabel(); Button logToggle=new Button(); Label logTitle=new Label(); string sshVersion=null; SshServerHealth sshHealth; bool sshHealthBusy=false; DateTime nextSshHealth=DateTime.MinValue; bool updateAvailable=false; string activeMostCode=""; bool revoking=false; bool revocationPending=false; bool leaseCheckBusy=false; bool tickBusy=false; DateTime nextLeaseCheck=DateTime.MinValue; string gatewayMode="auto", enrollmentApi=GatewayEndpoints.Primary; ToolStripMenuItem gatewayMenu; ToolStripMenuItem modeMenu; ToolStripMenuItem disableStartupMenu; ToolStripMenuItem codeMenu; ToolStripMenuItem pinMenu; string announcedCode="";
+  Panel advanced=new Panel(); Label heading=new Label(), subtitle=new Label(), deviceInfo=new Label(), connectionInfo=new Label(), expiryInfo=new Label(); Button setup=new Button(), keyCopy=new Button(), shortcut=new Button(); LinkLabel updates=new LinkLabel(); System.Windows.Forms.Timer updateTimer=new System.Windows.Forms.Timer();
+  TextBox actionLog=new TextBox(); Label sshInfo=new Label(), sshServerInfo=new Label(); LinkLabel elevateLink=new LinkLabel(); ToolStripMenuItem elevateMenu; bool elevating=false; Button uninstall=new Button(), closeApp=new Button(), copyLog=new Button(), installSsh=new Button(), sshServerInstall=new Button(), sshRepair=new Button(); Button logToggle=new Button(); Label logTitle=new Label(); Panel mainContent, journalPanel; string firewallInfo="не проверено"; string sshVersion=null; SshServerHealth sshHealth; bool sshHealthBusy=false; DateTime nextSshHealth=DateTime.MinValue; bool updateAvailable=false; string activeMostCode=""; bool revoking=false; bool revocationPending=false; bool leaseCheckBusy=false; bool tickBusy=false; DateTime nextLeaseCheck=DateTime.MinValue; string gatewayMode="auto", enrollmentApi=GatewayEndpoints.Primary; ToolStripMenuItem gatewayMenu; ToolStripMenuItem modeMenu; ToolStripMenuItem disableStartupMenu; ToolStripMenuItem codeMenu; ToolStripMenuItem pinMenu; string announcedCode="";
   Color ink=Color.FromArgb(37,31,25), muted=Color.FromArgb(115,99,83), blue=Color.FromArgb(150,85,41), surface=Color.FromArgb(248,244,238);
   public BridgeForm(bool startedAsResident=false,bool resumeAfterUac=false,bool resumeAfterUpdater=false){
    launchResident=startedAsResident;resumeAfterElevation=resumeAfterUac;resumeAfterAutoUpdate=resumeAfterUpdater;
-   Text="Hermes Connector 0.3.3"; Width=495;Height=578;MinimumSize=new Size(495,578);MaximumSize=new Size(900,578);StartPosition=FormStartPosition.CenterScreen;
-   Font=new Font("Segoe UI",10f);BackColor=Color.White;ForeColor=ink;FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
+   Text="Hermes Connector 0.3.4"; StartPosition=FormStartPosition.CenterScreen;
+   Font=new Font("Segoe UI",10f);BackColor=Color.White;ForeColor=ink;
+   FormBorderStyle=FormBorderStyle.Sizable;MaximizeBox=true;AutoScaleMode=AutoScaleMode.Font;
    Directory.CreateDirectory(root);Directory.CreateDirectory(Path.Combine(root,"keys"));journal=new ActivityJournal(Path.Combine(root,"activity.log"));residentPin=new ResidentPinStore(Path.Combine(root,"resident-pin.bin"));
-   Label heading=new Label(){Text="Hermes Connector",Font=new Font("Segoe UI Semibold",19,FontStyle.Bold),Left=30,Top=24,Width=388,Height=42};Controls.Add(heading);
-   subtitle=new Label(){Text="0.3.3 · сеанс пользователя",ForeColor=muted,Left=31,Top=74,Width=255,Height=27};Controls.Add(subtitle);
+   heading=new Label(){Text="Hermes Connector",Font=new Font("Segoe UI Semibold",19,FontStyle.Bold),Left=30,Top=24,Width=388,Height=42};Controls.Add(heading);
+   subtitle=new Label(){Text="0.3.4 · сеанс пользователя",ForeColor=muted,Left=31,Top=74,Width=255,Height=27};Controls.Add(subtitle);
    Panel card=new Panel(){Left=28,Top=167,Width=403,Height=130,BackColor=surface};Controls.Add(card);
    state.Left=17;state.Top=12;state.Width=250;state.Height=44;state.Font=new Font("Segoe UI Semibold",17,FontStyle.Bold);card.Controls.Add(state);
    connectionInfo.Left=18;connectionInfo.Top=54;connectionInfo.Width=368;connectionInfo.Height=30;connectionInfo.ForeColor=muted;card.Controls.Add(connectionInfo);
@@ -102,18 +103,22 @@ namespace HermesBridge {
    elevateLink.Text="Перезапустить от администратора";
    elevateLink.SetBounds(31,147,250,20);elevateLink.LinkColor=Color.FromArgb(176,56,56);
    elevateLink.Click+=(sender,e)=>RestartAsAdministrator();Controls.Add(elevateLink);
-   installSsh.Text="Установить сервер";installSsh.SetBounds(303,123,128,25);installSsh.TextAlign=ContentAlignment.MiddleRight;installSsh.LinkColor=blue;Controls.Add(installSsh);
-   sshCheck.Text="Проверить";sshCheck.SetBounds(303,123,128,25);sshCheck.TextAlign=ContentAlignment.MiddleRight;sshCheck.LinkColor=blue;Controls.Add(sshCheck);
-   sshCheck.Click+=(s,e)=>Status("Текущий пользователь: "+WindowsIdentity.GetCurrent().Name+". Подключение не требует Windows SSH Server.");
-   installSsh.Click+=async (s,e)=>await InstallOpenSshAsync(SshComponent.Client);
-   sshServerInstall.Text="Установить SSH Server";sshServerInstall.SetBounds(284,146,147,22);sshServerInstall.TextAlign=ContentAlignment.MiddleRight;sshServerInstall.LinkColor=blue;Controls.Add(sshServerInstall);
-   sshServerInstall.Click+=async (s,e)=>await InstallOpenSshAsync(SshComponent.Server);
+   installSsh.Text="Установить SSH-клиент";
+   installSsh.Click+=async (sender,e)=>await InstallOpenSshAsync(SshComponent.Client);
+   Controls.Add(installSsh);
+   sshServerInstall.Text="Установить SSH-сервер";
+   sshServerInstall.Click+=async (sender,e)=>await InstallOpenSshAsync(SshComponent.Server);
+   Controls.Add(sshServerInstall);
+   sshRepair.Text="Проверить и исправить SSH";
+   sshRepair.Click+=async (sender,e)=>await RepairLocalSshAsync();
+   Controls.Add(sshRepair);
+   sshServerInfo.ForeColor=muted;Controls.Add(sshServerInfo);
    shortcut.Parent= this;shortcut.SetBounds(28,376,190,37);shortcut.Visible=true;
    closeApp.Text="Закрыть Connector";closeApp.SetBounds(230,376,201,37);closeApp.Click+=async (s,e)=>await ExitWithRevokeAsync();Controls.Add(closeApp);
    logTitle=new Label(){Text="Журнал действий",Left=467,Top=33,Width=376,Height=28,Font=new Font("Segoe UI Semibold",13,FontStyle.Bold)};Controls.Add(logTitle);
    actionLog.SetBounds(463,78,395,440);actionLog.Multiline=true;actionLog.ScrollBars=ScrollBars.Vertical;actionLog.ReadOnly=true;actionLog.BorderStyle=BorderStyle.FixedSingle;actionLog.BackColor=Color.FromArgb(251,249,246);actionLog.ForeColor=ink;actionLog.Font=new Font("Consolas",9);Controls.Add(actionLog);
    copyLog.Text="Копировать журнал";copyLog.SetBounds(674,528,184,30);copyLog.Click+=(s,e)=>Clipboard.SetText(actionLog.Text);Controls.Add(copyLog);
-   logToggle.Text="Журнал действий  ▸";logToggle.SetBounds(28,483,403,31);Controls.Add(logToggle);
+   logToggle.Text="Показать журнал  ▾";logToggle.SetBounds(28,483,403,38);Controls.Add(logToggle);
    logToggle.Click+=(sender,e)=>SetLogExpanded(!preferences.LogExpanded);
    autoDisconnect.Text="Автоматическое отключение";autoDisconnect.SetBounds(30,429,238,28);autoDisconnect.Checked=false;Controls.Add(autoDisconnect);
    ttl.Parent=this;ttl.SetBounds(302,429,75,28);ttl.Minimum=5;ttl.Maximum=1440;ttl.Value=60;ttl.Enabled=false;
@@ -122,6 +127,7 @@ namespace HermesBridge {
    Controls.Add(new Label(){Text="мин",Left=384,Top=434,Width=45});
    uninstall.Text="Полностью удалить Connector";uninstall.SetBounds(28,524,403,30);uninstall.FlatStyle=FlatStyle.Flat;uninstall.ForeColor=Color.FromArgb(176,56,56);Controls.Add(uninstall);
    uninstall.Click+=async (s,e)=>await UninstallConnectorAsync();
+   BuildCleanLayout();
    UpdateSshState();
    Icon=System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location);tray.Icon=Icon;tray.Text="Hermes Connector";tray.Visible=true;tray.DoubleClick+=(s,e)=>ShowMain();tray.BalloonTipTitle="Hermes Connector";tray.BalloonTipText="Работает в области уведомлений. Двойной щелчок открывает окно.";
    connectedTrayIcon=MakeConnectedTrayIcon(Icon);
@@ -168,9 +174,82 @@ namespace HermesBridge {
      await StartOrEnrollAsync();
     }
     await CheckAndInstallUpdateAsync(true);
+    await RefreshSshHealthAsync(false);
    };
    heartbeat.Interval=2000;heartbeat.Tick+=async (s,e)=>{if(tickBusy)return;tickBusy=true;try{await TickAsync();}finally{tickBusy=false;}};heartbeat.Start();
    LoadSettings();RestorePreferences();actionLog.Text=journal.Tail();EnsureDesktopShortcut();FormClosing+=(s,e)=>{if(!quitting){e.Cancel=true;Hide();}else{StopBridge();tray.Visible=false;tray.Dispose();if(connectedTrayIcon!=null)connectedTrayIcon.Dispose();}};
+  }
+  void BuildCleanLayout(){
+   // One scrollable main column plus a bottom drawer. No expanding to the
+   // right and no fixed bottom clipping at 125/150% Windows display scaling.
+   mainContent=new Panel{Dock=DockStyle.Fill,AutoScroll=true,BackColor=Color.White};
+   journalPanel=new Panel{Dock=DockStyle.Bottom,Height=220,BackColor=Color.FromArgb(248,244,238)};
+   Control[] existing=Controls.Cast<Control>().ToArray();
+   foreach(Control c in existing){
+    if(c==logToggle)continue;
+    if(c==actionLog||c==logTitle||c==copyLog)journalPanel.Controls.Add(c);
+    else mainContent.Controls.Add(c);
+   }
+   Controls.Add(mainContent);Controls.Add(journalPanel);Controls.Add(logToggle);
+   logToggle.Dock=DockStyle.Bottom;logToggle.Height=43;
+   logToggle.FlatStyle=FlatStyle.Flat;logToggle.FlatAppearance.BorderSize=0;
+   logToggle.BackColor=Color.FromArgb(245,240,234);logToggle.ForeColor=blue;
+   journalPanel.Visible=false;
+   setup.Visible=true;setup.Text="Дополнительные настройки  ▾";
+   setup.Click+=(sender,e)=>{
+    if(!AuthorizeResidentSettings())return;
+    advanced.Visible=!advanced.Visible;
+    setup.Text=advanced.Visible?"Скрыть дополнительные настройки  ▴":"Дополнительные настройки  ▾";
+    ArrangeCleanLayout();
+   };
+   int screenWidth=Screen.FromControl(this).WorkingArea.Width;
+   int screenHeight=Screen.FromControl(this).WorkingArea.Height;
+   MinimumSize=new Size(Math.Min(610,Math.Max(480,screenWidth-40)),Math.Min(490,Math.Max(400,screenHeight-40)));
+   ClientSize=new Size(Math.Min(720,Math.Max(500,screenWidth-50)),Math.Min(735,Math.Max(400,screenHeight-85)));
+   Resize+=(sender,e)=>ArrangeCleanLayout();
+   ArrangeCleanLayout();
+  }
+  void ArrangeCleanLayout(){
+   if(mainContent==null||journalPanel==null||mainContent.IsDisposed)return;
+   int w=Math.Max(470,mainContent.ClientSize.Width-56);
+   heading.SetBounds(28,18,w-145,43);
+   subtitle.SetBounds(28,66,w-130,29);
+   updates.SetBounds(28+w-128,68,124,27);
+   sshInfo.SetBounds(28,103,w,50);
+   elevateLink.SetBounds(28+w-290,101,280,25);
+   sshServerInfo.SetBounds(28,154,w,65);
+   int gap=9,bw=(w-2*gap)/3;
+   installSsh.SetBounds(28,225,bw,40);
+   sshServerInstall.SetBounds(28+bw+gap,225,bw,40);
+   sshRepair.SetBounds(28+2*(bw+gap),225,w-2*(bw+gap),40);
+   foreach(Button b in new[]{installSsh,sshServerInstall,sshRepair}){
+    b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderColor=Color.FromArgb(208,197,186);
+    b.BackColor=Color.FromArgb(248,244,238);b.ForeColor=ink;
+    b.Font=new Font("Segoe UI",9.0f);
+   }
+   Panel card=state.Parent as Panel;
+   if(card!=null){card.SetBounds(28,281,w,132);state.Width=w-170;connectionInfo.Width=w-32;deviceInfo.Width=w-32;mostCode.Left=w-134;}
+   start.SetBounds(28,427,w,48);stop.SetBounds(28,427,w,48);
+   expiryInfo.SetBounds(28,485,w,26);
+   autoDisconnect.SetBounds(28,518,238,30);
+   ttl.SetBounds(275,518,75,29);
+   shortcut.SetBounds(28,561,(w-gap)/2,37);
+   closeApp.SetBounds(28+(w-gap)/2+gap,561,w-(w-gap)/2-gap,37);
+   setup.SetBounds(28,610,w,37);
+   advanced.SetBounds(28,656,w,advanced.Height);
+   int advancedW=w;
+   foreach(Control c in advanced.Controls){
+    if(c is TextBox||c is NumericUpDown)c.Left=advancedW-210;
+    if(c is TextBox)c.Width=190;
+   }
+   keyCopy.SetBounds(25,175,(advancedW-69)/2,32);
+   import.SetBounds(35+(advancedW-69)/2,175,(advancedW-69)/2,32);
+   shortcut.Parent=mainContent;
+   uninstall.SetBounds(28,advanced.Visible?advanced.Bottom+13:661,w,38);
+   logTitle.SetBounds(20,9,220,27);
+   actionLog.SetBounds(20,43,Math.Max(180,journalPanel.ClientSize.Width-40),125);
+   copyLog.SetBounds(Math.Max(22,journalPanel.ClientSize.Width-185),176,163,32);
+   mainContent.AutoScrollMinSize=new Size(0,uninstall.Bottom+25);
   }
   async System.Threading.Tasks.Task CheckAndInstallUpdateAsync(bool automatic){
    // A live support/resident tunnel is NOT a reason to block updates.
@@ -335,7 +414,9 @@ namespace HermesBridge {
     autoDisconnect.Enabled=preferences.Mode==ConnectorMode.Support;
     ttl.Value=preferences.DisconnectMinutes;
     ttl.Enabled=preferences.Mode==ConnectorMode.Support&&preferences.AutoDisconnect;
-    SetLogExpanded(preferences.LogExpanded,false);
+    // The drawer ALWAYS starts collapsed, regardless of the previous run.
+    preferences.LogExpanded=false;
+    SetLogExpanded(false,false);
     UpdateModeMenu();
    }finally{loadingPrefs=false;}
   }
@@ -348,9 +429,10 @@ namespace HermesBridge {
   void SetLogExpanded(bool expanded,bool save=true){
    preferences.LogExpanded=expanded;
    bool visible=expanded&&preferences.Mode==ConnectorMode.Support;
+   if(journalPanel!=null)journalPanel.Visible=visible;
    logTitle.Visible=visible;actionLog.Visible=visible;copyLog.Visible=visible;
-   logToggle.Text=expanded?"Журнал действий  ◂":"Журнал действий  ▸";
-   Width=expanded?900:495;
+   logToggle.Text=visible?"Скрыть журнал  ▴":"Показать журнал  ▾";
+   if(journalPanel!=null)ArrangeCleanLayout();
    if(save)SavePreferences();
   }
   void UpdateDeadline(){
@@ -380,11 +462,12 @@ namespace HermesBridge {
    autoDisconnect.Enabled=preferences.Mode==ConnectorMode.Support;
    bool support=preferences.Mode==ConnectorMode.Support;
    shortcut.Visible=support;closeApp.Visible=support;uninstall.Visible=support;
-   installSsh.Visible=support&&!File.Exists(Ssh);sshServerInstall.Visible=support;
-   sshCheck.Visible=support;updates.Visible=support;
+   installSsh.Visible=support;sshServerInstall.Visible=support;sshRepair.Visible=support;
+   sshServerInfo.Visible=support;updates.Visible=support;
    logToggle.Visible=support;
    elevateLink.Visible=support&&!ElevationSupport.IsElevated();
    if(elevateMenu!=null)elevateMenu.Visible=!ElevationSupport.IsElevated();
+   if(journalPanel!=null)journalPanel.Visible=support&&preferences.LogExpanded;
    logTitle.Visible=support&&preferences.LogExpanded;
    actionLog.Visible=support&&preferences.LogExpanded;
    copyLog.Visible=support&&preferences.LogExpanded;
@@ -525,14 +608,24 @@ namespace HermesBridge {
    using(var id=WindowsIdentity.GetCurrent()){
     var principal=new WindowsPrincipal(id);
     bool isAdmin=principal.IsInRole(WindowsBuiltInRole.Administrator);
-    sshInfo.Text="Исполнение: "+id.Name+(isAdmin?" [администратор]":" [обычные права]")+"\nSSH: "+(installed?sshVersion:"клиент не установлен");
+    sshInfo.Text="Учётная запись: "+id.Name+(isAdmin?" [администратор]":" [обычные права]")+"\n"+
+      "SSH-клиент: "+(installed?"установлен ("+sshVersion+")":"не установлен");
     elevateLink.Visible=preferences.Mode==ConnectorMode.Support&&!isAdmin;
     if(elevateMenu!=null)elevateMenu.Visible=!isAdmin;
    }
-   installSsh.Visible=preferences.Mode==ConnectorMode.Support&&!installed&&SshServerHealth.SupportsWindowsCapability();
-   installSsh.Text="Установить SSH Client";
-   sshServerInstall.Visible=preferences.Mode==ConnectorMode.Support&&SshServerHealth.SupportsWindowsCapability();
-   sshCheck.Visible=preferences.Mode==ConnectorMode.Support&&installed;sshCheck.Text="Пользователь";sshCheck.Enabled=true;
+   bool supported=SshServerHealth.SupportsWindowsCapability();
+   bool support=preferences.Mode==ConnectorMode.Support;
+   installSsh.Visible=support;sshServerInstall.Visible=support;sshRepair.Visible=support;
+   installSsh.Enabled=supported&&!installed&&!sshHealthBusy;
+   installSsh.Text=installed?"✓ SSH-клиент установлен":"Установить SSH-клиент";
+   bool serverInstalled=sshHealth!=null&&sshHealth.ServerInstalled;
+   sshServerInstall.Enabled=supported&&!serverInstalled&&!sshHealthBusy;
+   sshServerInstall.Text=serverInstalled?"✓ SSH-сервер установлен":"Установить SSH-сервер";
+   sshRepair.Enabled=supported&&!sshHealthBusy;
+   sshRepair.Text=sshHealthBusy?"Проверка SSH…":"Проверить и исправить SSH";
+   sshServerInfo.Text="Сервер SSH: "+(sshHealth==null?"проверяется":
+      !sshHealth.ServerInstalled?"не установлен":sshHealth.ServiceRunning?"sshd запущен ("+ServerLabel(sshHealth.State)+")":"sshd остановлен")+"\n"+
+      "Входящий TCP/22: "+firewallInfo+" (самому Мосту SSH-сервер не требуется)";
   }
   static string ServerLabel(SshServerState state){
    switch(state){
@@ -550,12 +643,9 @@ namespace HermesBridge {
    sshHealthBusy=true;UpdateSshState();
    try {
     sshHealth=await Task.Run(()=>SshServerHealth.Probe(Ssh));
-    if(notify){
-     Status(sshHealth.Explanation);
-     if(!sshHealth.Ready && MessageBox.Show(sshHealth.Explanation+".\n\nОткрыть официальную инструкцию Microsoft по установке и настройке OpenSSH Server?", "OpenSSH Server", MessageBoxButtons.YesNo, MessageBoxIcon.Information)==DialogResult.Yes)
-      Process.Start(new ProcessStartInfo("https://learn.microsoft.com/ru-ru/windows-server/administration/openssh/openssh_install_firstuse"){UseShellExecute=true});
-    }
-   }catch(Exception ex){sshHealth=null;if(notify)Status("Проверка OpenSSH не удалась: "+ex.Message);}
+    firewallInfo=await SshMaintenance.ProbeFirewallAsync();
+    if(notify)Status("SSH проверен: "+sshHealth.Explanation+"; правило TCP/22: "+firewallInfo);
+   }catch(Exception ex){sshHealth=null;firewallInfo="ошибка проверки";if(notify)Status("Проверка OpenSSH не удалась: "+ex.Message);}
    finally{sshHealthBusy=false;UpdateSshState();}
   }
   async Task<bool> InstallOpenSshAsync(SshComponent component){
@@ -573,11 +663,45 @@ namespace HermesBridge {
     int code=await OpenSshComponents.InstallAsync(component);
     if(code!=0){Status("Установка "+name+" завершилась с ошибкой "+code+". Проверь Windows Update / WSUS.");return false;}
     sshVersion=null;UpdateSshState();
-    Status(name+" установлен. Если SSH Server был новым, его входящее правило отключено, служба не запускается автоматически.");
+    Status(name+" установлен. Состояние службы и правила проверь отдельной кнопкой SSH.");
     return true;
    }catch(System.ComponentModel.Win32Exception ex){Status("Запрос прав администратора отклонён или недоступен: "+ex.Message);return false;}
    catch(Exception ex){Status("Ошибка установки "+name+": "+ex.Message);return false;}
    finally{sshHealthBusy=false;UpdateSshState();}
+  }
+  async Task RepairLocalSshAsync(){
+   if(sshHealthBusy)return;
+   if(!AuthorizeResidentSettings())return;
+   await RefreshSshHealthAsync(false);
+   if(sshHealth!=null&&sshHealth.Ready&&firewallInfo.StartsWith("разрешающее правило",StringComparison.Ordinal)){
+    MessageBox.Show("OpenSSH Server уже отвечает локально и разрешающее правило TCP/22 найдено.\n"+
+      "Коннектор подключается к BRDG1/2/3 через SSH-клиент; входящий SSH-сервер для этой функции необязателен.\n"+
+      "Доступ с других компьютеров этой проверкой не подтверждался.",
+      "SSH — проверка",MessageBoxButtons.OK,MessageBoxIcon.Information);return;
+   }
+   if(sshHealth!=null&&!sshHealth.ServerInstalled){
+    MessageBox.Show("SSH Server не установлен. Сначала нажмите «Установить SSH-сервер», " +
+      "затем повторите проверку и настройку службы.","SSH — диагностика",
+      MessageBoxButtons.OK,MessageBoxIcon.Information);return;
+   }
+   if(MessageBox.Show("Исправить локальный SSH-сервер?\n\n"+
+      "Windows запросит подтверждение UAC. Скрипт проверит службу sshd, " +
+      "запустит её и настроит автозапуск. При отсутствии разрешающего правила " +
+      "создаст отдельное входящее правило TCP/22 ТОЛЬКО для частной/доменной локальной сети.\n\n"+
+      "Публичный доступ из интернета не открывается. Другие правила, VPN, " +
+      "текущий SSH-туннель МОСТ и пользовательские сеансы не изменяются.\n\nПродолжить?",
+      "Настройка локального SSH",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,
+      MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+   sshHealthBusy=true;UpdateSshState();
+   try{
+    int code=await SshMaintenance.RepairAsync();
+    if(code!=0){Status("Проверка/настройка SSH завершилась с ошибкой (код "+code+").");return;}
+    Status("Настройка SSH завершена; проверяем службу и входящее правило.");
+   }catch(System.ComponentModel.Win32Exception ex){
+    Status(ex.NativeErrorCode==1223?"UAC отменён, настройки не изменены.":"UAC/SSH: "+ex.Message);
+   }catch(Exception ex){Status("Не удалось настроить SSH: "+ex.Message);}
+   finally{sshHealthBusy=false;UpdateSshState();}
+   await RefreshSshHealthAsync(false);
   }
   async Task<bool> EnsureOpenSshClientAsync(){
    if(File.Exists(Ssh))return true;
