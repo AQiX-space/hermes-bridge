@@ -53,6 +53,7 @@ namespace HermesBridge {
   readonly string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"HermesBridge");
   TextBox host=new TextBox(),port=new TextBox(),slot=new TextBox(),known=new TextBox(),device=new TextBox();
   NumericUpDown ttl=new NumericUpDown(); CheckBox autoDisconnect=new CheckBox(); Label mostCode=new Label(); Label state=new Label(); Button start=new Button(),stop=new Button(),reload=new Button(),save=new Button(),import=new Button();
+  Label modeTitle=new Label(), minutesSuffix=new Label(); Button modeSupport=new Button(),modeResident=new Button(); bool modeSwitchBusy=false; ConnectorMode? queuedMode=null; int journalExpandedBy=0;
   NotifyIcon tray=new NotifyIcon(); ToolStripMenuItem trayToggle; Icon connectedTrayIcon; System.Windows.Forms.Timer heartbeat=new System.Windows.Forms.Timer();
   Process tunnel; UserSessionAgent userAgent; DateTime deadline; bool running=false, quitting=false, updating=false, forwardConfirmed=false, enrolling=false, cancelEnrollment=false; int enrollmentGeneration=0; string lastTunnelFailure="";
   string Config {get{return Path.Combine(root,"client.ini");}}
@@ -64,12 +65,12 @@ namespace HermesBridge {
   Color ink=Color.FromArgb(37,31,25), muted=Color.FromArgb(115,99,83), blue=Color.FromArgb(150,85,41), surface=Color.FromArgb(248,244,238);
   public BridgeForm(bool startedAsResident=false,bool resumeAfterUac=false,bool resumeAfterUpdater=false){
    launchResident=startedAsResident;resumeAfterElevation=resumeAfterUac;resumeAfterAutoUpdate=resumeAfterUpdater;
-   Text="Hermes Connector 0.3.4"; StartPosition=FormStartPosition.CenterScreen;
+   Text="Hermes Connector 0.3.5"; StartPosition=FormStartPosition.CenterScreen;
    Font=new Font("Segoe UI",10f);BackColor=Color.White;ForeColor=ink;
    FormBorderStyle=FormBorderStyle.Sizable;MaximizeBox=true;AutoScaleMode=AutoScaleMode.Font;
    Directory.CreateDirectory(root);Directory.CreateDirectory(Path.Combine(root,"keys"));journal=new ActivityJournal(Path.Combine(root,"activity.log"));residentPin=new ResidentPinStore(Path.Combine(root,"resident-pin.bin"));
    heading=new Label(){Text="Hermes Connector",Font=new Font("Segoe UI Semibold",19,FontStyle.Bold),Left=30,Top=24,Width=388,Height=42};Controls.Add(heading);
-   subtitle=new Label(){Text="0.3.4 · сеанс пользователя",ForeColor=muted,Left=31,Top=74,Width=255,Height=27};Controls.Add(subtitle);
+   subtitle=new Label(){Text="0.3.5 · сеанс пользователя",ForeColor=muted,Left=31,Top=74,Width=255,Height=27};Controls.Add(subtitle);
    Panel card=new Panel(){Left=28,Top=167,Width=403,Height=130,BackColor=surface};Controls.Add(card);
    state.Left=17;state.Top=12;state.Width=250;state.Height=44;state.Font=new Font("Segoe UI Semibold",17,FontStyle.Bold);card.Controls.Add(state);
    connectionInfo.Left=18;connectionInfo.Top=54;connectionInfo.Width=368;connectionInfo.Height=30;connectionInfo.ForeColor=muted;card.Controls.Add(connectionInfo);
@@ -124,7 +125,12 @@ namespace HermesBridge {
    ttl.Parent=this;ttl.SetBounds(302,429,75,28);ttl.Minimum=5;ttl.Maximum=1440;ttl.Value=60;ttl.Enabled=false;
    autoDisconnect.CheckedChanged+=(sender,e)=>{ttl.Enabled=autoDisconnect.Checked;if(loadingPrefs)return;if(running){sessionStarted=DateTime.UtcNow;UpdateDeadline();}SavePreferences();Status("Настройки таймера изменены.");};
    ttl.ValueChanged+=(sender,e)=>{if(loadingPrefs)return;if(running){sessionStarted=DateTime.UtcNow;UpdateDeadline();}SavePreferences();};
-   Controls.Add(new Label(){Text="мин",Left=384,Top=434,Width=45});
+   minutesSuffix.Text="мин";Controls.Add(minutesSuffix);
+   modeTitle.Text="Режим работы";modeTitle.Font=new Font("Segoe UI Semibold",10.5f,FontStyle.Bold);Controls.Add(modeTitle);
+   modeSupport.Text="Разовая поддержка";modeResident.Text="Постоянно · после одобрения";
+   modeSupport.Click+=(sender,e)=>SwitchMode(ConnectorMode.Support);
+   modeResident.Click+=(sender,e)=>SwitchMode(ConnectorMode.Resident);
+   Controls.Add(modeSupport);Controls.Add(modeResident);
    uninstall.Text="Полностью удалить Connector";uninstall.SetBounds(25,advanced.Height-40,403,32);
    advanced.Height+=15;uninstall.FlatStyle=FlatStyle.Flat;uninstall.ForeColor=Color.FromArgb(176,56,56);advanced.Controls.Add(uninstall);
    uninstall.Click+=async (s,e)=>await UninstallConnectorAsync();
@@ -184,7 +190,7 @@ namespace HermesBridge {
    // One scrollable main column plus a bottom drawer. No expanding to the
    // right and no fixed bottom clipping at 125/150% Windows display scaling.
    mainContent=new Panel{Dock=DockStyle.Fill,AutoScroll=true,BackColor=Color.White};
-   journalPanel=new Panel{Dock=DockStyle.Bottom,Height=220,BackColor=Color.FromArgb(248,244,238)};
+   journalPanel=new Panel{Dock=DockStyle.Right,Width=450,BackColor=Color.FromArgb(248,244,238),Padding=new Padding(8,10,8,8)};
    Control[] existing=Controls.Cast<Control>().ToArray();
    foreach(Control c in existing){
     if(c==logToggle)continue;
@@ -192,11 +198,24 @@ namespace HermesBridge {
     else mainContent.Controls.Add(c);
    }
    Controls.Add(mainContent);Controls.Add(journalPanel);Controls.Add(logToggle);
-   logToggle.Dock=DockStyle.Bottom;logToggle.Height=43;
+   logToggle.Dock=DockStyle.Bottom;logToggle.Height=42;
    logToggle.FlatStyle=FlatStyle.Flat;logToggle.FlatAppearance.BorderSize=0;
    logToggle.BackColor=Color.FromArgb(245,240,234);logToggle.ForeColor=blue;
    journalPanel.Visible=false;
    setup.Visible=true;setup.Text="Дополнительные настройки  ▾";
+   // Rebuild the legacy advanced form as a simple aligned two-column grid.
+   // Previously save/reload and uninstall literally overlapped inside a 309px panel.
+   advanced.Height=331;
+   var labels=advanced.Controls.OfType<Label>().ToArray();
+   string[] captions={"Устройство","Сервер","Порт сервера","Порт сессии"};
+   for(int i=0;i<captions.Length;i++){
+    var label=labels.FirstOrDefault(x=>x.Text==captions[i]);
+    if(label!=null)label.SetBounds(18,18+37*i,190,27);
+   }
+   foreach(var label in labels.Where(x=>x.Text=="Сессия, минут"))label.Visible=false;
+   keyCopy.Top=181;import.Top=181;
+   save.Top=228;reload.Top=228;
+   shortcut.Parent=mainContent;
    sshInfo.AutoEllipsis=true;sshServerInfo.AutoEllipsis=true;
    foreach(Button b in new[]{installSsh,sshServerInstall,sshRepair}){
     b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderColor=Color.FromArgb(208,197,186);
@@ -213,47 +232,72 @@ namespace HermesBridge {
    };
    int screenWidth=Screen.FromControl(this).WorkingArea.Width;
    int screenHeight=Screen.FromControl(this).WorkingArea.Height;
-   MinimumSize=new Size(Math.Min(610,Math.Max(480,screenWidth-40)),Math.Min(490,Math.Max(400,screenHeight-40)));
-   ClientSize=new Size(Math.Min(720,Math.Max(500,screenWidth-50)),Math.Min(735,Math.Max(400,screenHeight-85)));
+   MinimumSize=new Size(Math.Min(600,Math.Max(480,screenWidth-40)),Math.Min(470,Math.Max(390,screenHeight-40)));
+   ClientSize=new Size(Math.Min(720,Math.Max(490,screenWidth-60)),Math.Min(760,Math.Max(405,screenHeight-90)));
    Resize+=(sender,e)=>ArrangeCleanLayout();
    ArrangeCleanLayout();
   }
   void ArrangeCleanLayout(){
    if(mainContent==null||journalPanel==null||mainContent.IsDisposed)return;
-   int w=Math.Max(470,mainContent.ClientSize.Width-56);
-   heading.SetBounds(28,18,w-145,43);
-   subtitle.SetBounds(28,66,w-130,29);
-   updates.SetBounds(28+w-128,68,124,27);
-   sshInfo.SetBounds(28,103,w,48);
-   elevateLink.SetBounds(28,151,320,24);
-   sshServerInfo.SetBounds(28,177,w,47);
-   int gap=9,bw=(w-2*gap)/3;
-   installSsh.SetBounds(28,225,bw,40);
-   sshServerInstall.SetBounds(28+bw+gap,225,bw,40);
-   sshRepair.SetBounds(28+2*(bw+gap),225,w-2*(bw+gap),40);
-
-   Panel card=state.Parent as Panel;
-   if(card!=null){card.SetBounds(28,281,w,132);state.Width=w-170;connectionInfo.Width=w-32;deviceInfo.Width=w-32;mostCode.Left=w-134;}
-   start.SetBounds(28,427,w,48);stop.SetBounds(28,427,w,48);
-   expiryInfo.SetBounds(28,485,w,26);
-   autoDisconnect.SetBounds(28,518,238,30);
-   ttl.SetBounds(275,518,75,29);
-   shortcut.SetBounds(28,561,(w-gap)/2,37);
-   closeApp.SetBounds(28+(w-gap)/2+gap,561,w-(w-gap)/2-gap,37);
-   setup.SetBounds(28,610,w,37);
-   advanced.SetBounds(28,656,w,advanced.Height);
-   int advancedW=w;
-   foreach(Control c in advanced.Controls){
-    if(c is TextBox||c is NumericUpDown)c.Left=advancedW-210;
-    if(c is TextBox)c.Width=190;
-   }
-   keyCopy.SetBounds(25,175,(advancedW-69)/2,32);
-   import.SetBounds(35+(advancedW-69)/2,175,(advancedW-69)/2,32);
-   uninstall.SetBounds(25,advanced.Height-43,w-50,35);
-   logTitle.SetBounds(20,9,220,27);
-   actionLog.SetBounds(20,43,Math.Max(180,journalPanel.ClientSize.Width-40),125);
-   copyLog.SetBounds(Math.Max(22,journalPanel.ClientSize.Width-185),176,163,32);
-   mainContent.AutoScrollMinSize=new Size(0,advanced.Visible?advanced.Bottom+25:setup.Bottom+26);
+   mainContent.SuspendLayout();advanced.SuspendLayout();
+   try{
+    // Fixed content minimum means shrinking the window cannot overlap labels
+    // or buttons. Native AutoScroll handles the narrow-window escape route.
+    int w=Math.Max(555,mainContent.ClientSize.Width-45);
+    int margin=24,gap=10;
+    heading.SetBounds(margin,17,w-125,44);
+    subtitle.SetBounds(margin,61,w-125,28);
+    updates.SetBounds(margin+w-118,65,112,25);
+    sshInfo.SetBounds(margin,96,w,50);
+    elevateLink.SetBounds(margin,146,295,26);
+    sshServerInfo.SetBounds(margin,178,w,42);
+    int bw=(w-2*gap)/3;
+    installSsh.SetBounds(margin,232,bw,40);
+    sshServerInstall.SetBounds(margin+bw+gap,232,bw,40);
+    sshRepair.SetBounds(margin+2*(bw+gap),232,w-2*(bw+gap),40);
+    Panel card=state.Parent as Panel;
+    if(card!=null){
+     card.SetBounds(margin,287,w,120);
+     state.SetBounds(18,9,w-160,42);
+     mostCode.SetBounds(w-136,11,117,32);
+     connectionInfo.SetBounds(18,51,w-38,29);
+     deviceInfo.SetBounds(18,85,w-38,26);
+    }
+    modeTitle.SetBounds(margin,416,w,25);
+    int modeW=(w-gap)/2;
+    modeSupport.SetBounds(margin,444,modeW,43);
+    modeResident.SetBounds(margin+modeW+gap,444,w-modeW-gap,43);
+    start.SetBounds(margin,500,w,49);stop.SetBounds(margin,500,w,49);
+    expiryInfo.SetBounds(margin,560,w,26);
+    autoDisconnect.SetBounds(margin,593,236,29);
+    ttl.SetBounds(margin+240,593,79,29);
+    minutesSuffix.SetBounds(margin+327,595,60,27);
+    shortcut.SetBounds(margin,635,modeW,37);
+    closeApp.SetBounds(margin+modeW+gap,635,w-modeW-gap,37);
+    setup.SetBounds(margin,689,w,38);
+    advanced.SetBounds(margin,735,w,advanced.Height);
+    int labelWidth=Math.Max(175,w-260);
+    string[] captions={"Устройство","Сервер","Порт сервера","Порт сессии"};
+    TextBox[] fields={device,host,port,slot};
+    for(int i=0;i<fields.Length;i++){
+     int y=16+37*i;
+     fields[i].SetBounds(w-220,y,194,28);
+     var label=advanced.Controls.OfType<Label>().FirstOrDefault(x=>x.Text==captions[i]);
+     if(label!=null)label.SetBounds(18,y+3,labelWidth,25);
+    }
+    keyCopy.SetBounds(19,181,modeW-4,38);
+    import.SetBounds(19+modeW+gap,181,w-modeW-gap-38,38);
+    save.SetBounds(19,230,modeW-4,38);
+    reload.SetBounds(19+modeW+gap,230,w-modeW-gap-38,38);
+    uninstall.SetBounds(19,283,w-38,36);
+    logTitle.SetBounds(18,17,Math.Max(170,journalPanel.ClientSize.Width-36),30);
+    actionLog.SetBounds(18,60,Math.Max(210,journalPanel.ClientSize.Width-36),
+      Math.Max(200,journalPanel.ClientSize.Height-130));
+    copyLog.SetBounds(Math.Max(18,journalPanel.ClientSize.Width-193),
+      Math.Max(276,journalPanel.ClientSize.Height-55),175,34);
+    mainContent.AutoScrollMinSize=new Size(w+margin+10,
+      advanced.Visible?advanced.Bottom+22:setup.Bottom+23);
+   }finally{advanced.ResumeLayout(false);mainContent.ResumeLayout(false);}
   }
   async System.Threading.Tasks.Task CheckAndInstallUpdateAsync(bool automatic){
    // A live support/resident tunnel is NOT a reason to block updates.
@@ -368,9 +412,7 @@ namespace HermesBridge {
   }
   [System.Runtime.InteropServices.DllImport("user32.dll")]static extern bool DestroyIcon(IntPtr handle);
   void ShowMain(){
-   if(preferences.Mode==ConnectorMode.Resident){
-    if(!UnlockResidentToSupport())return;
-   }
+   if(preferences.Mode==ConnectorMode.Resident&&!AuthorizeResidentSettings())return;
    Show();WindowState=FormWindowState.Normal;Activate();
   }
   bool EnsureResidentPin(){
@@ -396,19 +438,6 @@ namespace HermesBridge {
    if(!EnsureResidentPin())return;
    if(ResidentPinDialog.Change(this,residentPin))LogAction("PIN управления треем изменён текущим пользователем.");
   }
-  bool UnlockResidentToSupport(){
-   if(preferences.Mode!=ConnectorMode.Resident)return true;
-   if(!AuthorizeResidentSettings())return false;
-   try{if(WindowsStartup.Enabled())WindowsStartup.Disable();}
-   catch(Exception ex){MessageBox.Show("Не удалось отключить автозапуск: "+ex.Message,
-      "Возврат к поддержке",MessageBoxButtons.OK,MessageBoxIcon.Warning);return false;}
-   preferences.Mode=ConnectorMode.Support;
-   preferences.AutoDisconnect=false;
-   loadingPrefs=true;try{autoDisconnect.Checked=false;}finally{loadingPrefs=false;}
-   UpdateModeMenu();UpdateDeadline();SavePreferences();
-   Status("Открыта поддержка. Автозапуск выключен; текущий МОСТ остаётся активным до ручного отключения.");
-   return true;
-  }
   void RestorePreferences(){
    loadingPrefs=true;
    try{
@@ -432,10 +461,23 @@ namespace HermesBridge {
   }
   void SetLogExpanded(bool expanded,bool save=true){
    preferences.LogExpanded=expanded;
-   bool visible=expanded&&preferences.Mode==ConnectorMode.Support;
-   if(journalPanel!=null)journalPanel.Visible=visible;
-   logTitle.Visible=visible;actionLog.Visible=visible;copyLog.Visible=visible;
-   logToggle.Text=visible?"Скрыть журнал  ▴":"Показать журнал  ▾";
+   if(journalPanel!=null&&journalPanel.Visible!=expanded){
+    if(expanded){
+     var work=Screen.FromControl(this).WorkingArea;
+     // Widen only as far as the user's screen permits; on a narrow monitor
+     // the left pane remains scrollable instead of clipping the controls.
+     int available=Math.Max(0,work.Right-Right-15);
+     journalExpandedBy=Math.Min(journalPanel.Width,available);
+     journalPanel.Visible=true;
+     if(journalExpandedBy>0)ClientSize=new Size(ClientSize.Width+journalExpandedBy,ClientSize.Height);
+    }else{
+     journalPanel.Visible=false;
+     if(journalExpandedBy>0)ClientSize=new Size(Math.Max(MinimumSize.Width,ClientSize.Width-journalExpandedBy),ClientSize.Height);
+     journalExpandedBy=0;
+    }
+   }
+   logTitle.Visible=expanded;actionLog.Visible=expanded;copyLog.Visible=expanded;
+   logToggle.Text=expanded?"Скрыть журнал  ◂":"Показать журнал  ▸";
    if(journalPanel!=null)ArrangeCleanLayout();
    if(save)SavePreferences();
   }
@@ -461,20 +503,29 @@ namespace HermesBridge {
     modeMenu.DropDownItems[0].Text=(preferences.Mode==ConnectorMode.Support?"✓ ":"")+"Временная поддержка";
     modeMenu.DropDownItems[1].Text=(preferences.Mode==ConnectorMode.Resident?"✓ ":"")+"Постоянный агент";
    }
-   autoDisconnect.Visible=preferences.Mode==ConnectorMode.Support;
-   ttl.Visible=preferences.Mode==ConnectorMode.Support;
-   autoDisconnect.Enabled=preferences.Mode==ConnectorMode.Support;
+   if(modeSupport!=null&&modeResident!=null){
+    bool resident=preferences.Mode==ConnectorMode.Resident;
+    modeSupport.Enabled=!modeSwitchBusy;modeResident.Enabled=!modeSwitchBusy;
+    foreach(var b in new[]{modeSupport,modeResident}){
+     bool active=b==modeResident?resident:!resident;
+     b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderColor=active?Color.FromArgb(36,133,78):Color.FromArgb(210,201,192);
+     b.BackColor=active?Color.FromArgb(229,246,236):Color.FromArgb(247,245,243);
+     b.ForeColor=active?Color.FromArgb(22,101,52):ink;
+    }
+    modeSupport.Text=resident?"Разовая поддержка":"✓ Разовая поддержка";
+    modeResident.Text=resident?"✓ Постоянный режим":"Постоянно · после одобрения";
+   }
    bool support=preferences.Mode==ConnectorMode.Support;
-   shortcut.Visible=support;closeApp.Visible=support;uninstall.Visible=support;
-   installSsh.Visible=support;sshServerInstall.Visible=support;sshRepair.Visible=support;
-   sshServerInfo.Visible=support;updates.Visible=support;
-   logToggle.Visible=support;
-   elevateLink.Visible=support&&!ElevationSupport.IsElevated();
+   autoDisconnect.Visible=support;ttl.Visible=support;minutesSuffix.Visible=support;
+   autoDisconnect.Enabled=support;
+   // Resident users must still see pending codes, stop access, device status
+   // and the update/journal. Destructive advanced settings require PIN.
+   shortcut.Visible=true;closeApp.Visible=true;uninstall.Visible=true;
+   installSsh.Visible=true;sshServerInstall.Visible=true;sshRepair.Visible=true;
+   sshServerInfo.Visible=true;updates.Visible=true;logToggle.Visible=true;
+   elevateLink.Visible=!ElevationSupport.IsElevated();
    if(elevateMenu!=null)elevateMenu.Visible=!ElevationSupport.IsElevated();
-   if(journalPanel!=null)journalPanel.Visible=support&&preferences.LogExpanded;
-   logTitle.Visible=support&&preferences.LogExpanded;
-   actionLog.Visible=support&&preferences.LogExpanded;
-   copyLog.Visible=support&&preferences.LogExpanded;
+   SetLogExpanded(preferences.LogExpanded,false);
   }
   bool RestartAsAdministrator(){
    if(elevating||quitting)return false;
@@ -521,47 +572,90 @@ namespace HermesBridge {
    }catch(Exception ex){Error("Перезапуск с правами администратора не выполнен: "+ex.Message);return false;}
    finally{elevating=false;}
   }
+  async void LaunchResidentEnrollment(){
+   // A pending ticket may wait minutes for manual owner approval. Do not hold
+   // the mode switch UI lock for that entire time.
+   try{await StartOrEnrollAsync();}
+   catch(Exception ex){Status("Не удалось запросить постоянный режим: "+ex.Message);}
+  }
   async void SwitchMode(ConnectorMode next){
-   if(next==preferences.Mode)return;
-   if(preferences.Mode==ConnectorMode.Resident&&next==ConnectorMode.Support){ShowMain();return;}
-   if(running||enrolling||revoking||revocationPending||File.Exists(Path.Combine(root,"approval-ticket"))){
-    Status("Сначала заверши текущее разрешение МОСТ; изменение режима требует нового подтверждения на сервере.");return;
-   }
-   bool requestAdminForCurrentSession=false;
-   if(next==ConnectorMode.Resident&&!ElevationSupport.IsElevated()){
-    DialogResult option=MessageBox.Show("Постоянный агент может работать с обычными правами. " +
-      "Для расширенных административных действий можно дополнительно повысить права ТОЛЬКО текущего сеанса.\n\n"+
-      "Да — запросить Windows UAC после включения автозапуска.\n"+
-      "Нет — оставить обычные права (рекомендуется для постоянной работы).\n"+
-      "Отмена — не менять режим.\n\n"+
-      "После входа в Windows автозапуск будет без повышения прав.",
-      "Права постоянного агента",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question,
-      MessageBoxDefaultButton.Button2);
-    if(option==DialogResult.Cancel)return;
-    requestAdminForCurrentSession=option==DialogResult.Yes;
-   }
-   if(next==ConnectorMode.Resident){
-    if(!EnsureResidentPin())return;
-    string message="Включить постоянный агент для текущего пользователя Windows?\n\n"+
-     "Коннектор будет запускаться после входа в этот профиль и восстанавливать туннель. " +
-     "SSH-подключение не даёт бессрочных прав само по себе: постоянное разрешение отдельно утверждается на Gate. " +
-     "В трее останутся иконка и пункт «Выход».\n\nВключить автозапуск?";
-    if(MessageBox.Show(message,"Постоянный Hermes Connector",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
-    try{WindowsStartup.Enable(System.Reflection.Assembly.GetExecutingAssembly().Location);}
-    catch(Exception ex){Error("Не удалось включить автозапуск: "+ex.Message);return;}
-   }else{
-    try{WindowsStartup.Disable();}
-    catch(Exception ex){Error("Не удалось выключить автозапуск: "+ex.Message);return;}
-   }
-   preferences.Mode=next;
-   if(next==ConnectorMode.Resident)autoDisconnect.Checked=false;
-   UpdateModeMenu();UpdateDeadline();SavePreferences();
-   Status(next==ConnectorMode.Resident?"Постоянный режим включён: автозапуск при входе Windows.":"Временная поддержка: автозапуск выключен.");
-   if(next==ConnectorMode.Resident){
-    if(requestAdminForCurrentSession&&RestartAsAdministrator())return;
-    Hide();
-    if(!running&&!enrolling)await StartOrEnrollAsync();
-   }
+   if(next==preferences.Mode){queuedMode=null;return;}
+   if(modeSwitchBusy)return;
+   if(preferences.Mode==ConnectorMode.Resident&&next==ConnectorMode.Support&&!AuthorizeResidentSettings())return;
+   modeSwitchBusy=true;
+   try{
+    // Choosing resident is itself a request to obtain NEW consent, not a
+    // prerequisite to already having an SSH tunnel or an approved ticket.
+    var decision=ModeSwitchPolicy.Evaluate(running,enrolling,
+      File.Exists(Path.Combine(root,"approval-ticket")),revoking,revocationPending);
+    if(decision==ModeTransition.Blocked){
+     Status("Нельзя изменить режим, пока прежний отзыв не подтверждён сервером.");return;
+    }
+    if(decision==ModeTransition.WaitForSubmission){
+     queuedMode=next;
+     Status("Дожидаемся ответа на текущую заявку, затем автоматически отменим её и запросим новый режим. Подключаться сначала не нужно.");return;
+    }
+    if(decision==ModeTransition.InspectAndRevoke){
+     string ticketPath=Path.Combine(root,"approval-ticket");
+     if(!File.Exists(ticketPath)){
+      Status("Есть старое соединение без подтверждённого билета. Сначала отключи его и проверь отзыв на Gate.");return;
+     }
+     EnrollmentResult previous;
+     try{previous=await EnrollmentClient.PollAsync(EnrollmentEndpoint,TicketStore.Read(ticketPath));}
+     catch(Exception ex){Status("Не удалось определить прежнее разрешение. Режим не меняем: "+ex.Message);return;}
+     if(previous.status=="approved"||previous.status=="expiring"||running){
+      if(MessageBox.Show("У этого устройства уже есть действующее разрешение на прежний режим.\n"+
+       "Для изменения срока и типа доступа нужно отозвать его и получить НОВОЕ подтверждение оператора.\n"+
+       "Текущий SSH-туннель прервётся. Изменить режим с отзывом разрешения?",
+       "Смена разрешения МОСТ",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,
+       MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+     }else if(previous.status!="pending"&&previous.status!="expired"&&previous.status!="denied"&&previous.status!="revoked"){
+      Status("Прежнее разрешение имеет статус "+previous.status+". Новый запрос заблокирован до проверки отзыва.");return;
+     }
+     if(previous.status=="pending"||previous.status=="approved"||previous.status=="expiring"||running){
+      Status("Отменяем заявку или отзываем старый доступ перед сменой режима…");
+      await DisconnectAsync();
+      if(revocationPending||File.Exists(ticketPath)||running||enrolling){
+       Status("Gate ещё не подтвердил отзыв. Новый запрос не создаётся.");return;
+      }
+     }else{
+      StopBridge();ClearLocalApproval();
+     }
+     // Once revoked, never carry a stale slot or SSH pin to the new broker.
+     host.Text="";slot.Text="";port.Text="22471";
+     gatewayMode="auto";enrollmentApi=GatewayEndpoints.Bridge1;
+    }
+    if(next==ConnectorMode.Resident){
+     if(!EnsureResidentPin())return;
+     if(MessageBox.Show("Включить постоянную поддержку этого пользователя?\n\n"+
+       "Коннектор сразу отправит заявку на доступ через BRDG1/2/3. " +
+       "Оператор увидит компьютер и запрошенный бессрочный режим, " +
+       "после чего должен ЯВНО одобрить доступ. До одобрения удалённые команды запрещены.\n\n"+
+       "После входа в Windows программа будет возобновлять ожидание или подключение. " +
+       "Повышение прав администратора НЕ требуется; оно выполняется только отдельной командой.\n\n"+
+       "Отключить и отозвать доступ можно в любой момент. Включить?",
+       "Постоянный режим",MessageBoxButtons.YesNo,MessageBoxIcon.Question,
+       MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+     try{WindowsStartup.Enable(System.Reflection.Assembly.GetExecutingAssembly().Location);}
+     catch(Exception ex){Status("Не удалось включить автозапуск: "+ex.Message);return;}
+    }else{
+     try{WindowsStartup.Disable();}
+     catch(Exception ex){Status("Не удалось отключить автозапуск: "+ex.Message);return;}
+    }
+    preferences.Mode=next;
+    queuedMode=null;
+    if(next==ConnectorMode.Resident){
+     loadingPrefs=true;try{autoDisconnect.Checked=false;}finally{loadingPrefs=false;}
+    }
+    UpdateModeMenu();UpdateDeadline();SavePreferences();
+    Status(next==ConnectorMode.Resident?
+     "Постоянный режим выбран. Запрашиваем одобрение у оператора; до него доступа нет.":
+     "Разовая поддержка выбрана. При подключении потребуется новое подтверждение.");
+    // Do NOT Hide here. The owner/customer must see the pending code and
+    // retain a visible cancellation action; X still minimizes to tray.
+    if(next==ConnectorMode.Resident)LaunchResidentEnrollment();
+   }catch(Exception ex){Status("Смена режима не выполнена: "+ex.Message);}
+   finally{modeSwitchBusy=false;UpdateModeMenu();}
   }
   void Status(string value){
    if(state==null)return;
@@ -580,10 +674,14 @@ namespace HermesBridge {
    }
    expiryInfo.Text=running&&preferences.Mode==ConnectorMode.Support&&autoDisconnect.Checked?"Отключение: "+deadline.ToLocalTime().ToString("HH:mm"):"Автоотключение выключено";
    bool connected=running&&processAlive&&forwardConfirmed&&userAgent!=null;
-   start.Visible=preferences.Mode==ConnectorMode.Support&&!running&&!enrolling&&!revoking&&!revocationPending;
-   stop.Visible=preferences.Mode==ConnectorMode.Support&&(running||enrolling||revoking||revocationPending);start.Enabled=!running&&!enrolling&&!revoking&&!revocationPending;stop.Enabled=(running||enrolling||revocationPending)&&!revoking;
+   bool busy=running||enrolling||revoking||revocationPending;
+   start.Visible=!busy;stop.Visible=busy;
+   start.Enabled=!busy&&!modeSwitchBusy;
+   stop.Enabled=(running||enrolling||revocationPending)&&!revoking;
+   start.Text=preferences.Mode==ConnectorMode.Resident?"Запросить постоянный доступ":"Подключить Гермеса";
+   stop.Text=enrolling&&!running?"Отменить заявку МОСТ":"Отключить и отозвать доступ";
    if(trayToggle!=null){trayToggle.Text=running||enrolling||revocationPending?"Отключить":"Подключить";trayToggle.Enabled=true;}
-   if(tray.Visible){tray.Icon=connected&&connectedTrayIcon!=null?connectedTrayIcon:Icon;tray.Text=connected?"Hermes Connector — туннель открыт":enrolling?"Hermes Connector — ожидание":"Hermes Connector — отключён";}
+   if(tray.Visible){tray.Icon=connected&&connectedTrayIcon!=null?connectedTrayIcon:Icon;tray.Text=connected?"Hermes Connector — туннель открыт":enrolling?"Hermes Connector — ожидание одобрения":"Hermes Connector — отключён";}
    UpdateSshState();LogAction(value);
   }
   void LogAction(string message){
@@ -841,6 +939,11 @@ namespace HermesBridge {
     }
     if(generation!=enrollmentGeneration||cancelEnrollment||ticket==null)return;
     TicketStore.Write(Path.Combine(root,"approval-ticket"),ticket.ticket);
+    if(queuedMode.HasValue&&queuedMode.Value!=preferences.Mode&&IsHandleCreated){
+     ConnectorMode desired=queuedMode.Value;
+     queuedMode=null;
+     BeginInvoke(new Action(()=>SwitchMode(desired)));
+    }
     activeMostCode=ticket.code;
     if(String.IsNullOrWhiteSpace(ticket.code))Status("Прежняя заявка ещё ожидает решения на "+endpoint.Host+". Используй ранее выданный код.");
     else Status("Код МОСТ: "+ticket.code+" · Назови его при подтверждении.");
@@ -1006,7 +1109,7 @@ namespace HermesBridge {
    host.Text="";slot.Text="";port.Text="22471";activeMostCode="";
   }
   void StopBridge(){
-   cancelEnrollment=true;enrollmentGeneration++;enrolling=false;running=false;activeMostCode="";forwardConfirmed=false;lastTunnelFailure="";
+   cancelEnrollment=true;enrollmentGeneration++;enrolling=false;running=false;activeMostCode="";queuedMode=null;forwardConfirmed=false;lastTunnelFailure="";
    if(tunnel!=null){try{if(!tunnel.HasExited)tunnel.Kill();tunnel.Dispose();}catch{}tunnel=null;}
    if(userAgent!=null){try{userAgent.Dispose();}catch{}userAgent=null;}
    Status("Остановлено. Туннель и агент текущего пользователя завершены.");

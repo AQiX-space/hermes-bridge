@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory(prefix='hermes-gr2-schema-test-') as tmp:
     with sqlite3.connect(db_path) as db:
         db.row_factory=sqlite3.Row
         cols={row[1] for row in db.execute('pragma table_info(requests)')}
-        assert cols==set(LEGACY_COLUMNS)|{'requested_mode','requested_lease_seconds'},cols
+        assert cols==set(LEGACY_COLUMNS)|{'requested_mode','requested_lease_seconds','windows_user','windows_domain'},cols
         approved=db.execute('SELECT * FROM requests WHERE ticket=?',(old_ticket,)).fetchone()
         assert (approved['status'],approved['slot'],approved['expires_at'])==('approved',23007,now+3600)
         assert approved['requested_mode']=='support' and approved['requested_lease_seconds'] is None

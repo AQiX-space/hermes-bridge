@@ -43,6 +43,8 @@ class Enrollment:
             if 'requested_lease_seconds' not in cols:d.execute('ALTER TABLE requests ADD COLUMN requested_lease_seconds INTEGER')
             if 'computer_name' not in cols:d.execute('ALTER TABLE requests ADD COLUMN computer_name TEXT')
             if 'local_ipv4' not in cols:d.execute('ALTER TABLE requests ADD COLUMN local_ipv4 TEXT')
+            if 'windows_user' not in cols:d.execute('ALTER TABLE requests ADD COLUMN windows_user TEXT')
+            if 'windows_domain' not in cols:d.execute('ALTER TABLE requests ADD COLUMN windows_domain TEXT')
             d.execute('UPDATE requests SET last_seen=created WHERE last_seen IS NULL')
             d.execute('CREATE TABLE IF NOT EXISTS audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, event TEXT NOT NULL, device TEXT NOT NULL, slot INTEGER, ticket_hash TEXT NOT NULL)')
             if not any(c[1]=='actor' for c in d.execute('PRAGMA table_info(audit_events)')):
@@ -68,7 +70,7 @@ class Enrollment:
     def recent_events(self,limit=50):
         with self.db() as d:
             return [dict(row) for row in d.execute('SELECT ts,event,device,slot,ticket_hash,actor FROM audit_events ORDER BY id DESC LIMIT ?',(min(max(1,int(limit)),200),))]
-    def submit(self,device,key,computer_name=None,local_ipv4=None,requested_mode='support',requested_lease_seconds=None):
+    def submit(self,device,key,computer_name=None,local_ipv4=None,requested_mode='support',requested_lease_seconds=None,windows_user=None,windows_domain=None):
         if not isinstance(device,str) or not re.fullmatch(r'[a-zA-Z0-9._-]{1,64}',device):raise ValueError('bad device')
         key=public_key(key)
         if requested_mode not in ('support','resident'):raise ValueError('invalid requested mode')
@@ -84,6 +86,10 @@ class Enrollment:
             if address.is_multicast or address.is_unspecified or address.is_loopback or address.is_link_local:
                 raise ValueError('invalid diagnostic IPv4')
             local_ipv4=str(address)
+        # Do not treat these client-declared details as proof of identity.
+        for value in (windows_user,windows_domain):
+            if value is not None and (not isinstance(value,str) or not re.fullmatch(r'[\w. -]{1,128}',value)):
+                raise ValueError('invalid Windows account metadata')
         with self.db() as d:
             now=int(time.time())
             # Reopening a Connector must not create a second request or consume the rate limit.
@@ -99,7 +105,7 @@ class Enrollment:
             recent=d.execute('SELECT COUNT(*) FROM requests WHERE device=? AND created>?',(device,now-900)).fetchone()[0]
             if recent>=3:raise OverflowError('registration rate limit')
             code=self.new_code(d,now)
-            d.execute('INSERT INTO requests(ticket,device,key,created,status,slot,config,code,last_seen,computer_name,local_ipv4,requested_mode,requested_lease_seconds) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(ticket,device,key,now,'pending',None,None,code,now,computer_name,local_ipv4,requested_mode,requested_lease_seconds))
+            d.execute('INSERT INTO requests(ticket,device,key,created,status,slot,config,code,last_seen,computer_name,local_ipv4,requested_mode,requested_lease_seconds,windows_user,windows_domain) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(ticket,device,key,now,'pending',None,None,code,now,computer_name,local_ipv4,requested_mode,requested_lease_seconds,windows_user,windows_domain))
             self.audit(d,'requested',{'ticket':ticket,'device':device,'slot':None})
         return ticket
     @staticmethod
@@ -144,7 +150,7 @@ class Enrollment:
             raise ValueError('invalid bridge code')
         now=int(time.time())
         with self.db() as d:
-            all_matches=d.execute('SELECT ticket,device,key,code,last_seen,status,slot,computer_name,local_ipv4,requested_mode,requested_lease_seconds FROM requests WHERE lower(code)=lower(?)',(code,)).fetchall()
+            all_matches=d.execute('SELECT ticket,device,key,code,last_seen,status,slot,computer_name,local_ipv4,requested_mode,requested_lease_seconds,windows_user,windows_domain FROM requests WHERE lower(code)=lower(?)',(code,)).fetchall()
             fresh=[r for r in all_matches if r['status']=='pending' and r['last_seen'] is not None and now-r['last_seen']<=900]
             if len(fresh)!=1:
                 return {'status':'ambiguous' if len(fresh)>1 else ('expired' if any(r['status']== 'pending' for r in all_matches) else 'not_found'),
@@ -161,7 +167,9 @@ class Enrollment:
                    'same_device':r['device']==current['device']} for r in old]
         return {'status':'blocked' if blockers else 'ready','code':current['code'],
                 'device':current['device'],'computer_name':current['computer_name'],
-                'local_ipv4':current['local_ipv4'],'requested_mode':current['requested_mode'],'requested_lease_seconds':current['requested_lease_seconds'],'blockers':blockers}
+                'local_ipv4':current['local_ipv4'],'windows_user':current['windows_user'],
+                'windows_domain':current['windows_domain'],
+                'requested_mode':current['requested_mode'],'requested_lease_seconds':current['requested_lease_seconds'],'blockers':blockers}
 
     def approve(self,ticket,slot,host,hostkey,apply=False,keys_file=None,code=None,approval_ttl_seconds=7200):
         if slot is not None and not 23000<=slot<=24999:raise ValueError('invalid slot')
@@ -437,7 +445,7 @@ def handler(db,keys_file=Path('/var/lib/hermes-bridge/.ssh/authorized_keys'),clo
             try:
                 size=int(self.headers.get('Content-Length','0'))
                 if not 0<size<=4096:return self.send(413,{'error':'size'})
-                obj=json.loads(self.rfile.read(size));ticket=db.submit(obj['device'],obj['public_key'],obj.get('computer_name'),obj.get('local_ipv4'),obj.get('requested_mode','support'),obj.get('requested_lease_seconds'))
+                obj=json.loads(self.rfile.read(size));ticket=db.submit(obj['device'],obj['public_key'],obj.get('computer_name'),obj.get('local_ipv4'),obj.get('requested_mode','support'),obj.get('requested_lease_seconds'),obj.get('windows_user'),obj.get('windows_domain'))
                 self.send(202,{'ticket':ticket,'status':'pending','code':db.code_for(ticket)})
             except OverflowError:self.send(429,{'error':'too many requests'})
             except (ValueError,KeyError,TypeError):self.send(400,{'error':'invalid device key'})
@@ -488,7 +496,7 @@ def main():
     elif a.action=='doctor':print(json.dumps(db.doctor(a.keys_file),ensure_ascii=False))
     elif a.action=='preflight':print(json.dumps(db.preflight(a.code),ensure_ascii=False))
     elif a.action=='pending':
-        with db.db() as conn:print(json.dumps([dict(r) for r in conn.execute("SELECT ticket,device,key,created,code,computer_name,local_ipv4,requested_mode,requested_lease_seconds FROM requests WHERE status='pending' AND last_seen>?",(int(time.time())-900,))]))
+        with db.db() as conn:print(json.dumps([dict(r) for r in conn.execute("SELECT ticket,device,key,created,code,computer_name,local_ipv4,windows_user,windows_domain,requested_mode,requested_lease_seconds FROM requests WHERE status='pending' AND last_seen>?",(int(time.time())-900,))]))
     elif a.action=='approve':print(json.dumps(db.approve(a.ticket,a.slot,a.host,a.hostkey,a.apply,a.keys_file,code=a.code,approval_ttl_seconds=a.ttl_seconds),indent=2))
     elif a.action=='replace-stale':print(json.dumps(db.replace_stale(a.old_ticket,a.ticket,a.code,a.host,a.hostkey,a.keys_file,slot=a.slot,apply=a.apply,ttl_seconds=a.ttl_seconds),indent=2))
     elif a.action=='revoke':

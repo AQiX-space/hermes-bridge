@@ -43,6 +43,11 @@ class EnrollmentClientTests {
   Check(EnrollmentClient.ShouldRenewPending("expired"),"expired pending ticket is automatically renewed");
   foreach(string terminal in new[]{"pending","approved","denied","revoked","not_found"})
    Check(!EnrollmentClient.ShouldRenewPending(terminal),"no automatic enrollment after "+terminal);
+  string json=EnrollmentClient.RequestJson("ALEXHUB","ssh-ed25519 harmless-key",true,0,
+    "ALEXHUB","192.168.10.32","Alex","AlexHUB");
+  Check(json.Contains("\"requested_mode\":\"resident\"")&&json.Contains("\"requested_lease_seconds\":0"),"resident report must request explicit unlimited approval");
+  Check(json.Contains("\"windows_user\":\"Alex\"")&&json.Contains("\"windows_domain\":\"AlexHUB\""),"operator sees supplied current Windows user and domain (unverified)");
+  Check(json.Contains("\"computer_name\":\"ALEXHUB\"")&&json.Contains("\"local_ipv4\":\"192.168.10.32\""),"operator sees client-supplied PC and LAN IP");
   string localIp=EnrollmentClient.LocalIPv4();
   if(localIp!=null){System.Net.IPAddress parsed;Check(System.Net.IPAddress.TryParse(localIp,out parsed)&&parsed.AddressFamily==System.Net.Sockets.AddressFamily.InterNetwork,"reported diagnostic IP is IPv4");}
   var c=new EnrollmentConfig{host="router-mgmt.aqixnet.com",port=22471,slot=23001,hostkey="ssh-ed25519 "+b64};
