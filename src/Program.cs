@@ -53,7 +53,7 @@ namespace HermesBridge {
   readonly string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"HermesBridge");
   TextBox host=new TextBox(),port=new TextBox(),slot=new TextBox(),known=new TextBox(),device=new TextBox();
   NumericUpDown ttl=new NumericUpDown(); CheckBox autoDisconnect=new CheckBox(); Label mostCode=new Label(); Label state=new Label(); Button start=new Button(),stop=new Button(),reload=new Button(),save=new Button(),import=new Button();
-  Label modeTitle=new Label(), minutesSuffix=new Label(); Button modeSupport=new Button(),modeResident=new Button(); bool modeSwitchBusy=false; ConnectorMode? queuedMode=null; int journalExpandedBy=0;
+  Label modeTitle=new Label(), minutesSuffix=new Label(); Button modeSupport=new Button(),modeResident=new Button(); bool modeSwitchBusy=false; ConnectorMode? queuedMode=null; int journalExpandedBy=0; bool journalDrawerOpen=false;
   NotifyIcon tray=new NotifyIcon(); ToolStripMenuItem trayToggle; Icon connectedTrayIcon; System.Windows.Forms.Timer heartbeat=new System.Windows.Forms.Timer();
   Process tunnel; UserSessionAgent userAgent; DateTime deadline; bool running=false, quitting=false, updating=false, forwardConfirmed=false, enrolling=false, cancelEnrollment=false; int enrollmentGeneration=0; string lastTunnelFailure="";
   string Config {get{return Path.Combine(root,"client.ini");}}
@@ -461,7 +461,9 @@ namespace HermesBridge {
   }
   void SetLogExpanded(bool expanded,bool save=true){
    preferences.LogExpanded=expanded;
-   if(journalPanel!=null&&journalPanel.Visible!=expanded){
+   // Control.Visible is false while the parent form is hidden in the tray;
+   // keep our own state or a hidden-to-shown transition would lose the drawer.
+   if(journalPanel!=null&&journalDrawerOpen!=expanded){
     if(expanded){
      var work=Screen.FromControl(this).WorkingArea;
      // Widen only as far as the user's screen permits; on a narrow monitor
@@ -476,6 +478,7 @@ namespace HermesBridge {
      journalExpandedBy=0;
     }
    }
+   journalDrawerOpen=expanded;
    logTitle.Visible=expanded;actionLog.Visible=expanded;copyLog.Visible=expanded;
    logToggle.Text=expanded?"Скрыть журнал  ◂":"Показать журнал  ▸";
    if(journalPanel!=null)ArrangeCleanLayout();

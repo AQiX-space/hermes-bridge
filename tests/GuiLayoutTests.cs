@@ -55,11 +55,12 @@ class GuiLayoutTests {
     var method=form.GetType().GetMethod("SetLogExpanded",BindingFlags.Instance|BindingFlags.NonPublic);
     int oldWidth=form.Width;
     method.Invoke(form,new object[]{true,false});
-    Check(drawer.Visible&&drawer.Width>=320,"Journal didn't open at usable width on right");
+    Check(drawer.Width>=320,"Journal didn't allocate a usable width on right");
+    Check((bool)form.GetType().GetField("journalDrawerOpen",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(form),"Journal state not opened independently of hidden WinForms parent");
     Check(form.Width>=oldWidth,"Opening journal unexpectedly narrowed app");
     Check(toggle.Text.StartsWith("Скрыть журнал"),"Journal cannot be closed");
     method.Invoke(form,new object[]{false,false});
-    Check(!drawer.Visible&&toggle.Text.StartsWith("Показать журнал"),"Journal cannot collapse");
+    Check(!(bool)form.GetType().GetField("journalDrawerOpen",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(form)&&toggle.Text.StartsWith("Показать журнал"),"Journal cannot collapse");
     form.ClientSize=new Size(620,520);
     Check(main.AutoScrollMinSize.Height>main.Height,"Small desktop has no scrolling escape for footer");
     Check(repair.Right<=main.AutoScrollMinSize.Width,"SSH actions exceed narrow content viewport");
