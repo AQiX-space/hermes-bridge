@@ -11,7 +11,10 @@ class UserSessionAgentTests {
  static readonly JavaScriptSerializer Json=new JavaScriptSerializer();
  static string Send(int port, string line){
   using(var client=new TcpClient("127.0.0.1",port)){
-   client.SendTimeout=8000;client.ReceiveTimeout=8000;
+   // Cold Windows CI hosts sometimes need >8s to start the first PowerShell.
+   // Production agent itself bounds command execution at 30 seconds; let the
+   // test observe the actual signed-command result instead of timing out first.
+   client.SendTimeout=8000;client.ReceiveTimeout=45000;
    using(var stream=client.GetStream()){
     byte[] body=Encoding.UTF8.GetBytes(line+"\n");stream.Write(body,0,body.Length);stream.Flush();
     using(var reader=new StreamReader(stream,Encoding.UTF8))return reader.ReadLine();
