@@ -98,7 +98,9 @@ class BrokerTests(unittest.TestCase):
 
     def test_three_bridge_names_and_safe_legacy_fallback(self):
         self.assertEqual(len(broker.NEW_BROKERS), 3)
-        self.assertEqual(broker.BROKERS[-1], broker.LEGACY_GR2)
+        self.assertEqual(broker.BROKERS,broker.NEW_BROKERS)
+        self.assertNotIn(broker.LEGACY_GR2,broker.BROKERS)
+        self.assertIn(broker.LEGACY_GR2,broker.KNOWN_BROKERS)
         self.assertEqual(broker.BROKERS[0], 'https://brdg1.touch01.top:18512/')
         self.assertEqual(broker.BROKERS[1], 'https://brdg2.touch01.top:18512/')
         self.assertEqual(broker.BROKERS[2], 'https://brdg3.touch01.top:18512/')
@@ -108,6 +110,8 @@ class BrokerTests(unittest.TestCase):
         with mock.patch.object(main, 'probe_broker', return_value=False):
             with self.assertRaises(ConnectionError):
                 main.choose_broker('brdg1')
+            with self.assertRaises(ValueError):
+                main.choose_broker('gr2')
         with mock.patch.object(main, 'probe_broker', side_effect=lambda url: url==broker.BROKERS[2]):
             self.assertEqual(main.choose_broker('auto'),broker.BROKERS[2])
 

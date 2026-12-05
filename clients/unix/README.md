@@ -84,3 +84,5 @@ verification before release.
    Keep its trust boundary, audit, keyring and revoke functionality intact.
 
 **02.12.2026 endpoint migration:** see `docs/architecture/bridge-3-endpoints-2026-12-02.md`. New bridge names require real TLS broker deployment; until then the old LV1 remains an explicit temporary fallback. Do not silently transfer an active grant.
+
+**05.12.2026 GR2 retirement:** GR2 is no longer a valid new registration choice or fallback in 0.3.3. Existing approved GR2 tickets remain bound to their original broker until revoked. New requests use only BRDG1/BRDG2/BRDG3. See `docs/architecture/gr2-retirement-2026-12-05.md`.

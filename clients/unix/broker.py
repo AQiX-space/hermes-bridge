@@ -10,13 +10,13 @@ import urllib.request
 from urllib.parse import urljoin
 
 # Owner-approved 2026-12-01 bridge identity: B7, LV1, LV2. New endpoints
-# are tried first; the old GR2 is a temporary migration fallback only.
+# are the ONLY choices for new approvals. GR2 remains historical only.
 NEW_BROKERS = ('https://brdg1.touch01.top:18512/',
                'https://brdg2.touch01.top:18512/',
                'https://brdg3.touch01.top:18512/')
 LEGACY_GR2 = 'https://gr2.touch01.top:18512/'
-BROKERS = NEW_BROKERS + (LEGACY_GR2,)
-KNOWN_BROKERS = BROKERS + ('https://gr1.touch01.top:18512/',
+BROKERS = NEW_BROKERS
+KNOWN_BROKERS = BROKERS + (LEGACY_GR2, 'https://gr1.touch01.top:18512/',
                             'https://de2.nod.aqixnet.com:18512/')
 HOSTS = tuple(x.split('/')[2].split(':')[0] for x in KNOWN_BROKERS)
 KEY_PREFIX = struct.pack('!I', 11)+b'ssh-ed25519'+struct.pack('!I', 32)

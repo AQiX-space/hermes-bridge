@@ -115,7 +115,7 @@ def single_instance(root):
 def choose_broker(mode):
     if mode != 'auto':
         manual = {'brdg1': BROKERS[0], 'brdg2': BROKERS[1],
-                  'brdg3': BROKERS[2], 'gr2': BROKERS[3]}
+                  'brdg3': BROKERS[2]}
         if mode not in manual:
             raise ValueError('unsupported Gate selection')
         selected = manual[mode]
@@ -125,7 +125,7 @@ def choose_broker(mode):
     for base in BROKERS:
         if probe_broker(base):
             return base
-    raise ConnectionError('Hermes Gate unavailable (BRDG1/2/3 and temporary LV1 fallback)')
+    raise ConnectionError('Hermes Gate unavailable (BRDG1/2/3)')
 
 
 def authorized_config(state, broker, mode, duration, stop):
@@ -377,7 +377,7 @@ def autostart(action, install_service=False):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Hermes Connector Linux/macOS — user-context bridge')
-    parser.add_argument('--version', action='version', version='Hermes Connector 0.3.2')
+    parser.add_argument('--version', action='version', version='Hermes Connector 0.3.3')
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('doctor')
     gui = commands.add_parser('gui', help='show graphical support / tray interface')
@@ -389,7 +389,7 @@ def main(argv=None):
     ssh.add_argument('--install', action='store_true')
     connect = commands.add_parser('connect')
     connect.add_argument('--mode', choices=('support', 'resident'), default='support')
-    connect.add_argument('--gateway', choices=('auto', 'brdg1', 'brdg2', 'brdg3', 'gr2'), default='auto')
+    connect.add_argument('--gateway', choices=('auto', 'brdg1', 'brdg2', 'brdg3'), default='auto')
     connect.add_argument('--disconnect-after', type=int, choices=range(5, 1441), metavar='MINUTES')
     setup = commands.add_parser('autostart')
     setup.add_argument('action', choices=('status', 'enable', 'disable'))

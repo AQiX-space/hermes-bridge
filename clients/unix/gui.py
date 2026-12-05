@@ -108,7 +108,7 @@ class ConnectorGUI:
         route.pack(fill='x', pady=(9, 7))
         ttk.Label(route, text='Сервер МОСТ').pack(side='left', padx=(0, 10))
         ttk.Combobox(route, textvariable=self.gateway, width=18, state='readonly',
-                     values=['auto','brdg1','brdg2','brdg3','gr2']).pack(side='left')
+                     values=['auto','brdg1','brdg2','brdg3']).pack(side='left')
         timer = ttk.Frame(body)
         timer.pack(fill='x', pady=(0, 9))
         ttk.Checkbutton(timer, text='Автоотключение (только поддержка)',
@@ -174,7 +174,7 @@ class ConnectorGUI:
             self.status.set('Коннектор уже работает. Не создаём второй сеанс.')
             return
         mode = self.mode.get()
-        if mode not in ('support', 'resident') or self.gateway.get() not in ('auto', 'brdg1', 'brdg2', 'brdg3', 'gr2'):
+        if mode not in ('support', 'resident') or self.gateway.get() not in ('auto', 'brdg1', 'brdg2', 'brdg3'):
             messagebox.showerror('Гермес', 'Некорректный режим или сервер')
             return
         command = cli_args('connect', '--mode', mode, '--gateway', self.gateway.get())

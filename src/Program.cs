@@ -60,15 +60,15 @@ namespace HermesBridge {
   string Key {get{return Path.Combine(root,"keys","device_ed25519");}}
   string Known {get{return Path.Combine(root,"known_hosts");}}
   Panel advanced=new Panel(); Label subtitle=new Label(), deviceInfo=new Label(), connectionInfo=new Label(), expiryInfo=new Label(); Button setup=new Button(), keyCopy=new Button(), shortcut=new Button(); LinkLabel updates=new LinkLabel(); System.Windows.Forms.Timer updateTimer=new System.Windows.Forms.Timer();
-  TextBox actionLog=new TextBox(); Label sshInfo=new Label(); LinkLabel elevateLink=new LinkLabel(); ToolStripMenuItem elevateMenu; bool elevating=false; Button uninstall=new Button(), closeApp=new Button(), copyLog=new Button(); LinkLabel installSsh=new LinkLabel(), sshCheck=new LinkLabel(), sshServerInstall=new LinkLabel(), emergencyLink=new LinkLabel(); Button logToggle=new Button(); Label logTitle=new Label(); string sshVersion=null; SshServerHealth sshHealth; bool sshHealthBusy=false; DateTime nextSshHealth=DateTime.MinValue; bool updateAvailable=false; string activeMostCode=""; bool revoking=false; bool revocationPending=false; bool leaseCheckBusy=false; bool tickBusy=false; DateTime nextLeaseCheck=DateTime.MinValue; string gatewayMode="auto", enrollmentApi=GatewayEndpoints.Primary; ToolStripMenuItem gatewayMenu; ToolStripMenuItem recoverMenu; ToolStripMenuItem modeMenu; ToolStripMenuItem disableStartupMenu; ToolStripMenuItem codeMenu; ToolStripMenuItem pinMenu; string announcedCode="";
+  TextBox actionLog=new TextBox(); Label sshInfo=new Label(); LinkLabel elevateLink=new LinkLabel(); ToolStripMenuItem elevateMenu; bool elevating=false; Button uninstall=new Button(), closeApp=new Button(), copyLog=new Button(); LinkLabel installSsh=new LinkLabel(), sshCheck=new LinkLabel(), sshServerInstall=new LinkLabel(); Button logToggle=new Button(); Label logTitle=new Label(); string sshVersion=null; SshServerHealth sshHealth; bool sshHealthBusy=false; DateTime nextSshHealth=DateTime.MinValue; bool updateAvailable=false; string activeMostCode=""; bool revoking=false; bool revocationPending=false; bool leaseCheckBusy=false; bool tickBusy=false; DateTime nextLeaseCheck=DateTime.MinValue; string gatewayMode="auto", enrollmentApi=GatewayEndpoints.Primary; ToolStripMenuItem gatewayMenu; ToolStripMenuItem recoverMenu; ToolStripMenuItem modeMenu; ToolStripMenuItem disableStartupMenu; ToolStripMenuItem codeMenu; ToolStripMenuItem pinMenu; string announcedCode="";
   Color ink=Color.FromArgb(37,31,25), muted=Color.FromArgb(115,99,83), blue=Color.FromArgb(150,85,41), surface=Color.FromArgb(248,244,238);
   public BridgeForm(bool startedAsResident=false,bool resumeAfterUac=false,bool resumeAfterUpdater=false){
    launchResident=startedAsResident;resumeAfterElevation=resumeAfterUac;resumeAfterAutoUpdate=resumeAfterUpdater;
-   Text="Hermes Connector 0.3.2"; Width=495;Height=578;MinimumSize=new Size(495,578);MaximumSize=new Size(900,578);StartPosition=FormStartPosition.CenterScreen;
+   Text="Hermes Connector 0.3.3"; Width=495;Height=578;MinimumSize=new Size(495,578);MaximumSize=new Size(900,578);StartPosition=FormStartPosition.CenterScreen;
    Font=new Font("Segoe UI",10f);BackColor=Color.White;ForeColor=ink;FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
    Directory.CreateDirectory(root);Directory.CreateDirectory(Path.Combine(root,"keys"));journal=new ActivityJournal(Path.Combine(root,"activity.log"));residentPin=new ResidentPinStore(Path.Combine(root,"resident-pin.bin"));
    Label heading=new Label(){Text="Hermes Connector",Font=new Font("Segoe UI Semibold",19,FontStyle.Bold),Left=30,Top=24,Width=388,Height=42};Controls.Add(heading);
-   subtitle=new Label(){Text="0.3.2 · сеанс пользователя",ForeColor=muted,Left=31,Top=74,Width=255,Height=27};Controls.Add(subtitle);
+   subtitle=new Label(){Text="0.3.3 · сеанс пользователя",ForeColor=muted,Left=31,Top=74,Width=255,Height=27};Controls.Add(subtitle);
    Panel card=new Panel(){Left=28,Top=167,Width=403,Height=130,BackColor=surface};Controls.Add(card);
    state.Left=17;state.Top=12;state.Width=250;state.Height=44;state.Font=new Font("Segoe UI Semibold",17,FontStyle.Bold);card.Controls.Add(state);
    connectionInfo.Left=18;connectionInfo.Top=54;connectionInfo.Width=368;connectionInfo.Height=30;connectionInfo.ForeColor=muted;card.Controls.Add(connectionInfo);
@@ -79,12 +79,7 @@ namespace HermesBridge {
    setup.Text="Настройки и регистрация  ▾";setup.Left=22;setup.Top=384;setup.Width=395;setup.Height=40;setup.FlatStyle=FlatStyle.Flat;setup.ForeColor=muted;Controls.Add(setup);
    updates.Text="Проверить";updates.SetBounds(337,77,94,24);updates.TextAlign=ContentAlignment.MiddleRight;updates.LinkColor=blue;updates.ActiveLinkColor=blue;Controls.Add(updates);
    updates.Click+=async (s,e)=>await CheckAndInstallUpdateAsync(false);
-   emergencyLink.Text="Аварийно на GR2";
-   emergencyLink.SetBounds(295,150,140,19);
-   emergencyLink.TextAlign=ContentAlignment.MiddleRight;
-   emergencyLink.LinkColor=Color.FromArgb(176,56,56);
-   emergencyLink.Click+=async (sender,e)=>await RecoverFromDeadGateAsync();
-   Controls.Add(emergencyLink);
+
    expiryInfo.Left=30;expiryInfo.Top=462;expiryInfo.Width=400;expiryInfo.Height=24;expiryInfo.ForeColor=muted;Controls.Add(expiryInfo);
    advanced.Left=0;advanced.Top=505;advanced.Width=495;advanced.Height=280;advanced.Visible=false;Controls.Add(advanced);
    int y=5;AddLine("Устройство",device,ref y);AddLine("Сервер",host,ref y);AddLine("Порт сервера",port,ref y);AddLine("Порт сессии",slot,ref y);
@@ -133,11 +128,10 @@ namespace HermesBridge {
    ContextMenuStrip menu=new ContextMenuStrip();menu.Items.Add("Открыть",null,(s,e)=>ShowMain());
    trayToggle=new ToolStripMenuItem("Подключить");trayToggle.Click+=async (s,e)=>{if(running||enrolling||revocationPending)await DisconnectAsync();else await StartOrEnrollAsync();};menu.Items.Add(trayToggle);
    gatewayMenu=new ToolStripMenuItem("Сервер МОСТ");
-   foreach(string mode in new[]{"auto","brdg1","brdg2","brdg3","gr2"}){
+   foreach(string mode in new[]{"auto","brdg1","brdg2","brdg3"}){
     string selected=mode;
-    string label=mode=="auto"?"Автоматически: BRDG1 → BRDG2 → BRDG3 → резерв LV1":
-      mode=="brdg1"?"BRDG1 — B7 (основной)":mode=="brdg2"?"BRDG2 — LV1":
-      mode=="brdg3"?"BRDG3 — LV2":"Временный GR2 — LV1 (совместимость)";
+    string label=mode=="auto"?"Автоматически: BRDG1 → BRDG2 → BRDG3":
+      mode=="brdg1"?"BRDG1 — B7 (основной)":mode=="brdg2"?"BRDG2 — LV1":"BRDG3 — LV2";
     ToolStripMenuItem item=new ToolStripMenuItem(label){Tag=selected};
     item.Click+=(sender,e)=>SetGatewayMode(selected);
     gatewayMenu.DropDownItems.Add(item);
@@ -599,40 +593,16 @@ namespace HermesBridge {
    if(gatewayMenu==null)return;
    foreach(ToolStripMenuItem item in gatewayMenu.DropDownItems)item.Checked=String.Equals(item.Tag as string,gatewayMode,StringComparison.Ordinal);
   }
-  async Task RecoverFromDeadGateAsync(){
-   if(!AuthorizeResidentSettings())return;
-   if(running||enrolling||revoking||updating){
-    MessageBox.Show("Аварийный переход возможен только после остановки локального туннеля и завершения текущих операций.","МОСТ",MessageBoxButtons.OK,MessageBoxIcon.Warning);return;
-   }
-   if(tunnel!=null){try{if(!tunnel.HasExited){MessageBox.Show("Локальный SSH-процесс ещё работает. Сначала останови туннель.","МОСТ");return;}}catch{return;}}
-   bool hasState=File.Exists(Path.Combine(root,"approval-ticket"))||!String.IsNullOrWhiteSpace(slot.Text)||File.Exists(Key);
-   if(!hasState){SetGatewayMode("gr2");return;}
-   string warning="Аварийный переход на GR2 (Латвия).\n\n"+
-    "Старый DE2 не подтвердил отзыв разрешения. Это НЕ означает, что разрешение на DE2 закрыто.\n\n"+
-    "Старые ключи, билет и настройки будут сохранены в защищённой папке восстановления Windows-профиля. " +
-    "Будет создан НОВЫЙ SSH-ключ и потребуется отдельное подтверждение GR2.\n\n"+
-    "Действительно перейти на GR2?";
-   if(MessageBox.Show(warning,"Аварийный МОСТ",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
-   try{
-    string archive=EmergencyRecovery.ArchiveAndRotate(root,"gr2");
-    revocationPending=false;running=false;enrolling=false;cancelEnrollment=false;
-    host.Text="";slot.Text="";port.Text="22471";known.Text=Known;activeMostCode="";
-    gatewayMode="gr2";enrollmentApi=GatewayEndpoints.Backup;
-    SaveSettings();UpdateGatewayMenu();
-    Status("Старое разрешение DE2 НЕ отозвано. Ключ и билет сохранены: "+archive+". Новый ключ GR2 создаётся при подключении.");
-
-   }catch(Exception ex){MessageBox.Show("Аварийный переход не выполнен: "+ex.Message,"МОСТ",MessageBoxButtons.OK,MessageBoxIcon.Error);}
-  }
   void SetGatewayMode(string value){
    if(!AuthorizeResidentSettings())return;
    if(running||enrolling||revoking||revocationPending||File.Exists(Path.Combine(root,"approval-ticket"))||(!String.IsNullOrWhiteSpace(slot.Text)&&File.Exists(Known))){
     Status("Сначала заверши разрешение и дождись подтверждённого отзыва на текущем Gate.");return;
    }
-   if(value!="auto"&&value!="brdg1"&&value!="brdg2"&&value!="brdg3"&&value!="gr2")return;
+   if(value!="auto"&&value!="brdg1"&&value!="brdg2"&&value!="brdg3")return;
    gatewayMode=value;
    enrollmentApi=GatewayEndpoints.ForMode(value);
    SaveSettings();UpdateGatewayMenu();
-   Status("Шлюз МОСТ: "+(value=="auto"?"автоматически BRDG1 → BRDG2 → BRDG3 → резерв LV1":value.ToUpperInvariant()));
+   Status("Шлюз МОСТ: "+(value=="auto"?"автоматически BRDG1 → BRDG2 → BRDG3":value.ToUpperInvariant()));
   }
   void LoadSettings(){
    device.Text=Environment.MachineName;host.Text="";port.Text="22471";slot.Text="";known.Text=Known;ttl.Value=60;
@@ -646,7 +616,22 @@ namespace HermesBridge {
    }}
    // Pre-GR versions wrote no broker URL. A pending old ticket belongs to DE2.
    if(String.IsNullOrWhiteSpace(enrollmentApi)&&File.Exists(Path.Combine(root,"approval-ticket"))&&String.IsNullOrWhiteSpace(host.Text))enrollmentApi=GatewayEndpoints.Legacy;
+   bool migrate=GatewayMigration.ShouldMigrate(gatewayMode,enrollmentApi,host.Text.Trim(),
+     File.Exists(Path.Combine(root,"approval-ticket")),File.Exists(Known),
+     File.Exists(Path.Combine(root,"approved-bridge.cfg")));
+   if(migrate){
+    gatewayMode="auto";enrollmentApi=GatewayEndpoints.Bridge1;
+    host.Text="";slot.Text="";port.Text="22471";
+   }
    enrollmentApi=GatewayEndpoints.Stored(enrollmentApi,host.Text.Trim()).AbsoluteUri;
+   if(migrate){
+    try{
+     string backup=Config+".before-brdg-"+DateTime.UtcNow.ToString("yyyyMMddTHHmmssfff")+"Z";
+     File.Copy(Config,backup,false);
+     SaveSettings();
+     LogAction("Настройки GR2 без активного разрешения переведены на BRDG1/2/3; предыдущая конфигурация сохранена.");
+    }catch(Exception ex){Status("Не удалось сохранить новый маршрут BRDG: "+ex.Message);}
+   }
    UpdateGatewayMenu();
    Status("Нажми «Подключить Гермеса» для запроса доступа. Шлюз: "+gatewayMode.ToUpperInvariant()+".");
   }
@@ -708,7 +693,7 @@ namespace HermesBridge {
     Status("Старое разрешение не имеет билета отзыва. Нужен операторский отзыв на исходном Gate.");return;
    }
    bool resumePending=File.Exists(Path.Combine(root,"approval-ticket"));
-   enrolling=true;cancelEnrollment=false;int generation=++enrollmentGeneration;Status(resumePending?"Восстанавливаем прежнюю заявку МОСТ…":"Проверяем BRDG1, BRDG2, BRDG3 и резервный LV1…");
+   enrolling=true;cancelEnrollment=false;int generation=++enrollmentGeneration;Status(resumePending?"Восстанавливаем прежнюю заявку МОСТ…":"Проверяем BRDG1, BRDG2 и BRDG3…");
    try{
     Uri endpoint=resumePending?EnrollmentEndpoint:await GatewayEndpoints.ChooseAsync(gatewayMode);
     if(!resumePending){enrollmentApi=endpoint.AbsoluteUri;SaveSettings();}

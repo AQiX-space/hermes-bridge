@@ -101,6 +101,10 @@ client requested it; operator must pass `--ttl-seconds 0` explicitly.
 
 - Git+Mnemos reconciliation and live checks: `docs/architecture/bridge-3-endpoints-2026-12-02.md`. 0.3.2 knows BRDG1/2/3 with temporary GR2 fallback; deployment of all three new services and independent tunnel failover **not complete**.
 
+## Legacy GR2 retirement — 2026-12-05
+
+- Release 0.3.3 removes GR2 from **new** registrations, including auto mode and emergency UI, and migrates an orphaned user configuration only if no approval or SSH pinning remains. Old approved ticket remains tied to issuer for safe revoke. See `docs/architecture/gr2-retirement-2026-12-05.md`.
+
 ## Not yet delivered
 
 1. **Linux/macOS end-user acceptance:** four unsigned PyInstaller packages (Linux

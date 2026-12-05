@@ -120,12 +120,23 @@ namespace HermesBridge {
   }
  }
 
+ public static class GatewayMigration {
+  public static bool ShouldMigrate(string mode,string endpoint,string host,
+    bool ticketPresent,bool pinnedKnownHosts,bool savedApproval){
+   // A previous grant must remain with the issuer, even if its broker retired.
+   if(ticketPresent||pinnedKnownHosts||savedApproval)return false;
+   return mode=="gr2"||
+    String.Equals(endpoint,GatewayEndpoints.LegacyGr2,StringComparison.Ordinal)||
+    String.Equals(host,"gr2.touch01.top",StringComparison.OrdinalIgnoreCase);
+  }
+ }
+
  // Each enrollment belongs to exactly one broker; never switch an active ticket
  // to another domain just because a transport is unavailable.
  public static class GatewayEndpoints {
   // 2026-12-01 owner-approved touch01 identities, never hardcode node IPv4.
-  // Legacy GR2 is only a temporary LAST-resort during the rollout; do not
-  // silently migrate an approved ticket to a different enrollment broker.
+  // New enrollment uses only BRDG1/2/3. Legacy endpoints are retained solely
+  // to resume/revoke an EXISTING ticket, never issue a new approval.
   public const string Bridge1="https://brdg1.touch01.top:18512/";
   public const string Bridge2="https://brdg2.touch01.top:18512/";
   public const string Bridge3="https://brdg3.touch01.top:18512/";
@@ -137,7 +148,7 @@ namespace HermesBridge {
   public const string Backup=LegacyGr2;
   public const string Legacy=LegacyDe2;
   public static string[] NewGateways(){return new[]{Bridge1,Bridge2,Bridge3};}
-  public static string[] AutoGateways(){return new[]{Bridge1,Bridge2,Bridge3,LegacyGr2};}
+  public static string[] AutoGateways(){return NewGateways();}
   public static Uri Stored(string stored,string host){
    foreach(string item in new[]{Bridge1,Bridge2,Bridge3,LegacyGr2,LegacyGr1,LegacyDe2})
     if(String.Equals(stored,item,StringComparison.Ordinal))return new Uri(item);
@@ -152,7 +163,6 @@ namespace HermesBridge {
     case "brdg1":return Bridge1;
     case "brdg2":return Bridge2;
     case "brdg3":return Bridge3;
-    case "gr2":return LegacyGr2;
     case "auto":return Bridge1;
     default:throw new InvalidDataException("Invalid gateway mode");
    }
@@ -171,7 +181,7 @@ namespace HermesBridge {
      if(!(ex is WebException||ex is IOException||ex is SocketException))throw;
     }
    }
-   throw new WebException("Hermes Gate is unavailable (BRDG1/2/3 and temporary legacy GR2)");
+   throw new WebException("Hermes Gate is unavailable (BRDG1/2/3)");
   }
   // Check the *upstream broker*, not a static nginx /healthz, and the actual
   // SSH Gate banner. A successful ping or HTTPS proxy alone is insufficient.

@@ -12,14 +12,26 @@ class EnrollmentClientTests {
   try{GatewayEndpoints.Stored("https://untrusted.invalid/","untrusted.invalid");}
   catch(InvalidDataException){unknownOriginRejected=true;}
   Check(unknownOriginRejected,"unknown saved broker cannot silently migrate an approved ticket");
-  Check(GatewayEndpoints.AutoGateways().Length==4,"Three BRDG plus temporary GR2 fallback expected");
-  Check(GatewayEndpoints.AutoGateways()[0]==GatewayEndpoints.Bridge1&&GatewayEndpoints.AutoGateways()[1]==GatewayEndpoints.Bridge2&&GatewayEndpoints.AutoGateways()[2]==GatewayEndpoints.Bridge3&&GatewayEndpoints.AutoGateways()[3]==GatewayEndpoints.LegacyGr2,"Gate order must match approved architecture");
-  foreach(string m in new[]{"brdg1","brdg2","brdg3","gr2"}){
+  Check(GatewayEndpoints.AutoGateways().Length==3,"Only three new BRDGs allowed for new approvals");
+  Check(GatewayEndpoints.AutoGateways()[0]==GatewayEndpoints.Bridge1&&GatewayEndpoints.AutoGateways()[1]==GatewayEndpoints.Bridge2&&GatewayEndpoints.AutoGateways()[2]==GatewayEndpoints.Bridge3,"Only BRDG1/2/3 are new enrollment candidates");
+  foreach(string m in new[]{"brdg1","brdg2","brdg3"}){
    var expected=GatewayEndpoints.ForMode(m);
    Check(GatewayEndpoints.ChooseAsync(m,u=>System.Threading.Tasks.Task.FromResult(u.AbsoluteUri==expected)).GetAwaiter().GetResult().AbsoluteUri==expected,"manual mode "+m+" requires live verified broker");
   }
   Check(GatewayEndpoints.ChooseAsync("auto",u=>System.Threading.Tasks.Task.FromResult(u.AbsoluteUri==GatewayEndpoints.Bridge3)).GetAwaiter().GetResult().AbsoluteUri==GatewayEndpoints.Bridge3,"automatic fallback to BRDG3");
-  Check(GatewayEndpoints.ChooseAsync("auto",u=>System.Threading.Tasks.Task.FromResult(u.AbsoluteUri==GatewayEndpoints.LegacyGr2)).GetAwaiter().GetResult().AbsoluteUri==GatewayEndpoints.LegacyGr2,"temporary fallback to old LV1 during three-server commissioning");
+  bool deprecatedMode=false;
+  try{GatewayEndpoints.ForMode("gr2");}catch(InvalidDataException){deprecatedMode=true;}
+  Check(deprecatedMode,"GR2 cannot be used for new manual registration");
+  bool legacyAutoRejected=false;
+  try{GatewayEndpoints.ChooseAsync("auto",u=>System.Threading.Tasks.Task.FromResult(u.AbsoluteUri==GatewayEndpoints.LegacyGr2)).GetAwaiter().GetResult();}
+  catch(System.Net.WebException){legacyAutoRejected=true;}
+  Check(legacyAutoRejected,"GR2 must never receive newly generated approval in auto mode");
+  Check(GatewayMigration.ShouldMigrate("gr2",GatewayEndpoints.LegacyGr2,"gr2.touch01.top",false,false,false),"ticket-free Alex legacy config should migrate");
+  Check(GatewayMigration.ShouldMigrate("auto",GatewayEndpoints.LegacyGr2,"gr2.touch01.top",false,false,false),"stale GR2 enrollment endpoint should migrate");
+  Check(!GatewayMigration.ShouldMigrate("gr2",GatewayEndpoints.LegacyGr2,"gr2.touch01.top",true,false,false),"active legacy approval must remain pinned");
+  Check(!GatewayMigration.ShouldMigrate("gr2",GatewayEndpoints.LegacyGr2,"gr2.touch01.top",false,true,false),"pinned SSH host without ticket requires review");
+  Check(!GatewayMigration.ShouldMigrate("gr2",GatewayEndpoints.LegacyGr2,"gr2.touch01.top",false,false,true),"persisted approved session without ticket requires review");
+  Check(!GatewayMigration.ShouldMigrate("brdg2",GatewayEndpoints.Bridge2,"brdg2.touch01.top",false,false,false),"new route must not be changed");
   Check(GatewayEndpoints.ChooseAsync("auto",u=>System.Threading.Tasks.Task.FromResult(true)).GetAwaiter().GetResult().AbsoluteUri==GatewayEndpoints.Bridge1,"prefer BRDG1 when healthy");
   bool noGates=false,manualDown=false;
   try{GatewayEndpoints.ChooseAsync("auto",u=>System.Threading.Tasks.Task.FromResult(false)).GetAwaiter().GetResult();}
