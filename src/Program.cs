@@ -60,7 +60,7 @@ namespace HermesBridge {
   string Key {get{return Path.Combine(root,"keys","device_ed25519");}}
   string Known {get{return Path.Combine(root,"known_hosts");}}
   Panel advanced=new Panel(); Label subtitle=new Label(), deviceInfo=new Label(), connectionInfo=new Label(), expiryInfo=new Label(); Button setup=new Button(), keyCopy=new Button(), shortcut=new Button(); LinkLabel updates=new LinkLabel(); System.Windows.Forms.Timer updateTimer=new System.Windows.Forms.Timer();
-  TextBox actionLog=new TextBox(); Label sshInfo=new Label(); LinkLabel elevateLink=new LinkLabel(); ToolStripMenuItem elevateMenu; bool elevating=false; Button uninstall=new Button(), closeApp=new Button(), copyLog=new Button(); LinkLabel installSsh=new LinkLabel(), sshCheck=new LinkLabel(), sshServerInstall=new LinkLabel(); Button logToggle=new Button(); Label logTitle=new Label(); string sshVersion=null; SshServerHealth sshHealth; bool sshHealthBusy=false; DateTime nextSshHealth=DateTime.MinValue; bool updateAvailable=false; string activeMostCode=""; bool revoking=false; bool revocationPending=false; bool leaseCheckBusy=false; bool tickBusy=false; DateTime nextLeaseCheck=DateTime.MinValue; string gatewayMode="auto", enrollmentApi=GatewayEndpoints.Primary; ToolStripMenuItem gatewayMenu; ToolStripMenuItem recoverMenu; ToolStripMenuItem modeMenu; ToolStripMenuItem disableStartupMenu; ToolStripMenuItem codeMenu; ToolStripMenuItem pinMenu; string announcedCode="";
+  TextBox actionLog=new TextBox(); Label sshInfo=new Label(); LinkLabel elevateLink=new LinkLabel(); ToolStripMenuItem elevateMenu; bool elevating=false; Button uninstall=new Button(), closeApp=new Button(), copyLog=new Button(); LinkLabel installSsh=new LinkLabel(), sshCheck=new LinkLabel(), sshServerInstall=new LinkLabel(); Button logToggle=new Button(); Label logTitle=new Label(); string sshVersion=null; SshServerHealth sshHealth; bool sshHealthBusy=false; DateTime nextSshHealth=DateTime.MinValue; bool updateAvailable=false; string activeMostCode=""; bool revoking=false; bool revocationPending=false; bool leaseCheckBusy=false; bool tickBusy=false; DateTime nextLeaseCheck=DateTime.MinValue; string gatewayMode="auto", enrollmentApi=GatewayEndpoints.Primary; ToolStripMenuItem gatewayMenu; ToolStripMenuItem modeMenu; ToolStripMenuItem disableStartupMenu; ToolStripMenuItem codeMenu; ToolStripMenuItem pinMenu; string announcedCode="";
   Color ink=Color.FromArgb(37,31,25), muted=Color.FromArgb(115,99,83), blue=Color.FromArgb(150,85,41), surface=Color.FromArgb(248,244,238);
   public BridgeForm(bool startedAsResident=false,bool resumeAfterUac=false,bool resumeAfterUpdater=false){
    launchResident=startedAsResident;resumeAfterElevation=resumeAfterUac;resumeAfterAutoUpdate=resumeAfterUpdater;
@@ -152,9 +152,6 @@ namespace HermesBridge {
    codeMenu=new ToolStripMenuItem("Код МОСТ");codeMenu.Visible=false;
    codeMenu.Click+=(sender,e)=>{if(!String.IsNullOrEmpty(activeMostCode))Clipboard.SetText(activeMostCode);};
    menu.Items.Add(codeMenu);
-   recoverMenu=new ToolStripMenuItem("Аварийный переход на временный GR2");
-   recoverMenu.Click+=async (sender,e)=>await RecoverFromDeadGateAsync();
-   menu.Items.Add(recoverMenu);
    menu.Items.Add("Выход",null,async (s,e)=>await ExitWithRevokeAsync());tray.ContextMenuStrip=menu;
    // Automatic updates only while remote support is disconnected. Signed manifest required.
    updateTimer.Interval=6*60*60*1000;
@@ -384,7 +381,7 @@ namespace HermesBridge {
    bool support=preferences.Mode==ConnectorMode.Support;
    shortcut.Visible=support;closeApp.Visible=support;uninstall.Visible=support;
    installSsh.Visible=support&&!File.Exists(Ssh);sshServerInstall.Visible=support;
-   sshCheck.Visible=support;updates.Visible=support;emergencyLink.Visible=support;
+   sshCheck.Visible=support;updates.Visible=support;
    logToggle.Visible=support;
    elevateLink.Visible=support&&!ElevationSupport.IsElevated();
    if(elevateMenu!=null)elevateMenu.Visible=!ElevationSupport.IsElevated();
@@ -417,7 +414,7 @@ namespace HermesBridge {
      "Коннектор после подтверждения запустится с правами администратора, " +
      "не меняя владельца регистрации МОСТ.\n\n"+
      (active?"Текущий SSH-туннель кратко прервётся и будет восстановлен с прежним разрешением. " +
-       "Разрешение на GR2 НЕ отзывается и не требуется новый код МОСТ.\n\n":"")+
+       "Разрешение на текущем Gate НЕ отзывается и не требуется новый код МОСТ.\n\n":"")+
      "При отмене UAC существующий процесс продолжит работу. " +
      "Автозапуск после следующего входа в Windows останется с ОБЫЧНЫМИ правами.\n\nПродолжить?";
    if(MessageBox.Show(question,"Повышение прав Hermes Connector",MessageBoxButtons.YesNo,
