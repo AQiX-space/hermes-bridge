@@ -65,12 +65,12 @@ namespace HermesBridge {
   Color ink=Color.FromArgb(37,31,25), muted=Color.FromArgb(115,99,83), blue=Color.FromArgb(150,85,41), surface=Color.FromArgb(248,244,238);
   public BridgeForm(bool startedAsResident=false,bool resumeAfterUac=false,bool resumeAfterUpdater=false){
    launchResident=startedAsResident;resumeAfterElevation=resumeAfterUac;resumeAfterAutoUpdate=resumeAfterUpdater;
-   Text="Hermes Connector 0.3.6"; StartPosition=FormStartPosition.CenterScreen;
+   Text="Hermes Connector 0.3.7"; StartPosition=FormStartPosition.CenterScreen;
    Font=new Font("Segoe UI",10f);BackColor=Color.White;ForeColor=ink;
    FormBorderStyle=FormBorderStyle.Sizable;MaximizeBox=true;AutoScaleMode=AutoScaleMode.Font;
    Directory.CreateDirectory(root);Directory.CreateDirectory(Path.Combine(root,"keys"));journal=new ActivityJournal(Path.Combine(root,"activity.log"));residentPin=new ResidentPinStore(Path.Combine(root,"resident-pin.bin"));
    heading=new Label(){Text="Hermes Connector",Font=new Font("Segoe UI Semibold",19,FontStyle.Bold),Left=30,Top=24,Width=388,Height=42};Controls.Add(heading);
-   subtitle=new Label(){Text="0.3.6 · сеанс пользователя",ForeColor=muted,Left=31,Top=74,Width=255,Height=27};Controls.Add(subtitle);
+   subtitle=new Label(){Text="0.3.7 · сеанс пользователя",ForeColor=muted,Left=31,Top=74,Width=255,Height=27};Controls.Add(subtitle);
    Panel card=new Panel(){Left=28,Top=167,Width=403,Height=130,BackColor=surface};Controls.Add(card);
    state.Left=17;state.Top=12;state.Width=250;state.Height=44;state.Font=new Font("Segoe UI Semibold",17,FontStyle.Bold);card.Controls.Add(state);
    connectionInfo.Left=18;connectionInfo.Top=54;connectionInfo.Width=368;connectionInfo.Height=30;connectionInfo.ForeColor=muted;card.Controls.Add(connectionInfo);
@@ -96,8 +96,13 @@ namespace HermesBridge {
    reload.Text="Перечитать";reload.Left=249;reload.Top=y+78;reload.Width=208;reload.Height=32;advanced.Controls.Add(reload);
    advanced.Height=y+119;
    keyCopy.Click+=(s,e)=>{if(EnsureKey()){Clipboard.SetText(File.ReadAllText(Key+".pub"));Status("Ключ скопирован. Нужна регистрация на шлюзе.");}};
-   import.Click+=(s,e)=>ImportProvision();save.Click+=(s,e)=>SaveSettings();reload.Click+=async (s,e)=>{if(await EnsureRevokedAsync())LoadSettings();else Status("Перезагрузка настроек отменена: Gate не подтвердил отзыв.");};
-   start.Click+=async (s,e)=>await StartOrEnrollAsync();stop.Click+=async (s,e)=>await DisconnectAsync();
+   import.Click+=(s,e)=>ImportProvision();save.Click+=(s,e)=>SaveSettingsFromUser();
+   reload.Click+=async (s,e)=>{
+    if(!AuthorizeProtectedAction(ResidentAction.ReopenRegistration))return;
+    if(await EnsureRevokedAsync())LoadSettings();
+    else Status("Перезагрузка настроек отменена: Gate не подтвердил отзыв.");
+   };
+   start.Click+=async (s,e)=>await ConnectFromUserAsync();stop.Click+=async (s,e)=>await DisconnectAsync();
    setup.Visible=false;advanced.Visible=false;
    stop.BackColor=Color.FromArgb(176,56,56);stop.FlatAppearance.BorderSize=0;
    sshInfo.SetBounds(31,103,285,45);sshInfo.ForeColor=muted;Controls.Add(sshInfo);
@@ -105,10 +110,14 @@ namespace HermesBridge {
    elevateLink.SetBounds(31,147,250,20);elevateLink.LinkColor=Color.FromArgb(176,56,56);
    elevateLink.Click+=(sender,e)=>RestartAsAdministrator();Controls.Add(elevateLink);
    installSsh.Text="Установить SSH-клиент";
-   installSsh.Click+=async (sender,e)=>await InstallOpenSshAsync(SshComponent.Client);
+   installSsh.Click+=async (sender,e)=>{
+    if(AuthorizeProtectedAction(ResidentAction.InstallSsh))await InstallOpenSshAsync(SshComponent.Client);
+   };
    Controls.Add(installSsh);
    sshServerInstall.Text="Установить SSH-сервер";
-   sshServerInstall.Click+=async (sender,e)=>await InstallOpenSshAsync(SshComponent.Server);
+   sshServerInstall.Click+=async (sender,e)=>{
+    if(AuthorizeProtectedAction(ResidentAction.InstallSsh))await InstallOpenSshAsync(SshComponent.Server);
+   };
    Controls.Add(sshServerInstall);
    sshRepair.Text="Проверить и исправить SSH";
    sshRepair.Click+=async (sender,e)=>await RepairLocalSshAsync();
@@ -139,7 +148,10 @@ namespace HermesBridge {
    Icon=System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location);tray.Icon=Icon;tray.Text="Hermes Connector";tray.Visible=true;tray.DoubleClick+=(s,e)=>ShowMain();tray.BalloonTipTitle="Hermes Connector";tray.BalloonTipText="Работает в области уведомлений. Двойной щелчок открывает окно.";
    connectedTrayIcon=MakeConnectedTrayIcon(Icon);
    ContextMenuStrip menu=new ContextMenuStrip();menu.Items.Add("Открыть",null,(s,e)=>ShowMain());
-   trayToggle=new ToolStripMenuItem("Подключить");trayToggle.Click+=async (s,e)=>{if(running||enrolling||revocationPending)await DisconnectAsync();else await StartOrEnrollAsync();};menu.Items.Add(trayToggle);
+   trayToggle=new ToolStripMenuItem("Подключить");trayToggle.Click+=async (s,e)=>{
+    if(running||enrolling||revocationPending)await DisconnectAsync();
+    else await ConnectFromUserAsync();
+   };menu.Items.Add(trayToggle);
    gatewayMenu=new ToolStripMenuItem("Сервер МОСТ");
    foreach(string mode in new[]{"auto","brdg1","brdg2","brdg3"}){
     string selected=mode;
@@ -350,6 +362,7 @@ namespace HermesBridge {
    }
   }
   async Task UninstallConnectorAsync(){
+   if(!AuthorizeProtectedAction(ResidentAction.RemoveProgram))return;
    if(MessageBox.Show("Окончательно удалить Connector и его локальные ключи, настройки, обновления и ярлык?\n\nТуннель будет остановлен, серверное разрешение должно быть отозвано до удаления.","Удаление Hermes Connector",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
    try{
     string exe=System.Reflection.Assembly.GetExecutingAssembly().Location;
@@ -435,9 +448,32 @@ namespace HermesBridge {
       "PIN постоянного агента",MessageBoxButtons.OK,MessageBoxIcon.Error);return false;
    }
   }
+  bool EnsurePinChangedFromDefault(){
+   try{
+    if(!residentPin.IsDefault())return true;
+    if(MessageBox.Show("Установлен заводской PIN 1111 — он известен всем и НЕ защищает постоянный доступ.\n\n"+
+      "Прежде чем разрешать изменение режима, сервера или настроек, задайте другой PIN. " +
+      "При отмене удалённая поддержка останется в текущем состоянии; отключение и отзыв всегда доступны.\n\n"+
+      "Изменить PIN сейчас?","Обязательная смена PIN",MessageBoxButtons.YesNo,
+      MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return false;
+    if(!ResidentPinDialog.Change(this,residentPin))return false;
+    return !residentPin.IsDefault();
+   }catch(Exception ex){Status("Не удалось подтвердить безопасность PIN: "+ex.Message);return false;}
+  }
+  bool AuthorizeProtectedAction(ResidentAction action){
+   bool ticketPresent=File.Exists(Path.Combine(root,"approval-ticket"));
+   if(!ResidentActionPolicy.NeedsPin(preferences.Mode==ConnectorMode.Resident,action,ticketPresent))return true;
+   return AuthorizeResidentSettings();
+  }
   bool AuthorizeResidentSettings(){
    if(preferences.Mode!=ConnectorMode.Resident)return true;
-   if(!EnsureResidentPin())return false;
+   // Missing/corrupt PIN must never silently reset to default 1111.
+   // Only an explicit first transition TO resident may create a new PIN.
+   if(!residentPin.Exists){
+    Status("PIN постоянного агента отсутствует. Изменения заблокированы; отзыв доступа остаётся доступен.");
+    return false;
+   }
+   if(!EnsurePinChangedFromDefault())return false;
    string publicKey="";
    try{if(File.Exists(Key+".pub"))publicKey=File.ReadAllText(Key+".pub");}catch(IOException){}
    string pending="";
@@ -450,6 +486,9 @@ namespace HermesBridge {
    return ResidentPinDialog.Authenticate(this,residentPin,identity);
   }
   void ChangeResidentPin(){
+   if(preferences.Mode==ConnectorMode.Resident&&!residentPin.Exists){
+    Status("PIN отсутствует. Автоматический сброс PIN запрещён; остановка и отзыв доступны.");return;
+   }
    if(!EnsureResidentPin())return;
    if(ResidentPinDialog.Change(this,residentPin))LogAction("PIN управления треем изменён текущим пользователем.");
   }
@@ -457,7 +496,10 @@ namespace HermesBridge {
    loadingPrefs=true;
    try{
     preferences=ConnectorPreferences.Load(PrefsPath);
-    if(preferences.Mode==ConnectorMode.Resident&&!WindowsStartup.Enabled())preferences.Mode=ConnectorMode.Support;
+    // Disabling or deleting HKCU autostart is NOT authorization to downgrade
+    // resident mode and bypass its PIN. Report startup fault separately.
+    if(preferences.Mode==ConnectorMode.Resident&&!WindowsStartup.Enabled())
+     LogAction("Автозапуск выключен, но режим permanent и защита PIN сохранены.");
     autoDisconnect.Checked=preferences.AutoDisconnect;
     autoDisconnect.Enabled=preferences.Mode==ConnectorMode.Support;
     ttl.Value=preferences.DisconnectMinutes;
@@ -599,7 +641,8 @@ namespace HermesBridge {
   async void SwitchMode(ConnectorMode next){
    if(next==preferences.Mode){queuedMode=null;return;}
    if(modeSwitchBusy)return;
-   if(preferences.Mode==ConnectorMode.Resident&&next==ConnectorMode.Support&&!AuthorizeResidentSettings())return;
+   if(preferences.Mode==ConnectorMode.Resident&&next==ConnectorMode.Support&&
+     !AuthorizeProtectedAction(ResidentAction.ChooseTemporaryMode))return;
    modeSwitchBusy=true;
    try{
     // Choosing resident is itself a request to obtain NEW consent, not a
@@ -644,7 +687,7 @@ namespace HermesBridge {
      gatewayMode="auto";enrollmentApi=GatewayEndpoints.Bridge1;
     }
     if(next==ConnectorMode.Resident){
-     if(!EnsureResidentPin())return;
+     if(!EnsureResidentPin()||!EnsurePinChangedFromDefault())return;
      if(MessageBox.Show("Включить постоянную поддержку этого пользователя?\n\n"+
        "Коннектор сразу отправит заявку на доступ через BRDG1/2/3. " +
        "Оператор увидит компьютер и запрошенный бессрочный режим, " +
@@ -791,7 +834,7 @@ namespace HermesBridge {
   }
   async Task RepairLocalSshAsync(){
    if(sshHealthBusy)return;
-   if(!AuthorizeResidentSettings())return;
+   if(!AuthorizeProtectedAction(ResidentAction.InstallSsh))return;
    await RefreshSshHealthAsync(false);
    if(sshHealth!=null&&sshHealth.Ready&&firewallInfo.StartsWith("разрешающее правило",StringComparison.Ordinal)){
     MessageBox.Show("OpenSSH Server уже отвечает локально и разрешающее правило TCP/22 найдено.\n"+
@@ -835,7 +878,7 @@ namespace HermesBridge {
    foreach(ToolStripMenuItem item in gatewayMenu.DropDownItems)item.Checked=String.Equals(item.Tag as string,gatewayMode,StringComparison.Ordinal);
   }
   void SetGatewayMode(string value){
-   if(!AuthorizeResidentSettings())return;
+   if(!AuthorizeProtectedAction(ResidentAction.ChangeGateway))return;
    if(running||enrolling||revoking||revocationPending||File.Exists(Path.Combine(root,"approval-ticket"))||(!String.IsNullOrWhiteSpace(slot.Text)&&File.Exists(Known))){
     Status("Сначала заверши разрешение и дождись подтверждённого отзыва на текущем Gate.");return;
    }
@@ -876,6 +919,16 @@ namespace HermesBridge {
    UpdateGatewayMenu();
    Status("Нажми «Подключить Гермеса» для запроса доступа. Шлюз: "+gatewayMode.ToUpperInvariant()+".");
   }
+  void SaveSettingsFromUser(){
+   if(!AuthorizeProtectedAction(ResidentAction.EditRegistration))return;
+   if(running||enrolling||revoking||revocationPending||
+     File.Exists(Path.Combine(root,"approval-ticket"))||
+     (!String.IsNullOrWhiteSpace(slot.Text)&&File.Exists(Known))){
+    Status("Нельзя менять сервер или устройство при действующем разрешении. Сначала отключи и дождись отзыва.");
+    return;
+   }
+   SaveSettings();
+  }
   void SaveSettings(){
    if(!Valid(false))return;
    string result="device="+device.Text.Trim()+"\nhost="+host.Text.Trim()+"\nport="+port.Text.Trim()+"\nslot="+slot.Text.Trim()+"\nttl="+ttl.Value+"\ngateway_mode="+gatewayMode+"\nenrollment_api="+EnrollmentEndpoint.AbsoluteUri+"\n";
@@ -891,6 +944,11 @@ namespace HermesBridge {
    return true;
   }
   void ImportProvision(){
+   if(!AuthorizeProtectedAction(ResidentAction.ImportRegistration))return;
+   if(running||enrolling||revoking||revocationPending||
+     File.Exists(Path.Combine(root,"approval-ticket"))||File.Exists(Known)){
+    Status("Импорт нового сервера возможен только после завершения и отзыва предыдущего разрешения.");return;
+   }
    using(var dlg=new OpenFileDialog()){
     dlg.Filter="Hermes Bridge registration (*.bridge)|*.bridge|All files (*.*)|*.*";
     if(dlg.ShowDialog()!=DialogResult.OK)return;
@@ -914,6 +972,10 @@ namespace HermesBridge {
    var psi=new ProcessStartInfo(keygen,"-q -t ed25519 -N \"\" -f \""+Key+"\"");psi.UseShellExecute=false;psi.CreateNoWindow=true;
    using(Process p=Process.Start(psi)){p.WaitForExit(15000);if(!p.HasExited){p.Kill();Error("Генерация ключа превысила 15 секунд");return false;}if(p.ExitCode!=0){Error("Не удалось создать ключ устройства");return false;}}
    return File.Exists(Key)&&File.Exists(Key+".pub");
+  }
+  async Task ConnectFromUserAsync(){
+   if(!AuthorizeProtectedAction(ResidentAction.RequestNewEnrollment))return;
+   await StartOrEnrollAsync();
   }
   async Task StartOrEnrollAsync(){
    if(running||enrolling||revoking||revocationPending)return;
